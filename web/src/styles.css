@@ -21,7 +21,8 @@ body {
 }
 
 header,
-main {
+main,
+footer {
   width: min(1120px, calc(100% - 2rem));
   margin-inline: auto;
 }
@@ -44,6 +45,28 @@ header {
 
 main {
   padding-block: 3rem 5rem;
+}
+
+footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #c9d2ca;
+  padding-block: 1.4rem 2rem;
+  color: #65736c;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+footer a {
+  color: #315140;
+  text-decoration-color: #9aa9a0;
+  text-underline-offset: 0.2em;
+}
+
+footer a:hover {
+  color: #17221e;
+  text-decoration-color: currentcolor;
 }
 
 .hero {
@@ -99,6 +122,44 @@ h2 {
   font-weight: 700;
 }
 
+.hero-actions {
+  display: grid;
+  gap: 0.7rem;
+  justify-items: stretch;
+  border: 1px dashed transparent;
+  border-radius: 0.8rem;
+  padding: 0.65rem;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.hero-actions.dragging {
+  border-color: #48725f;
+  background: rgba(204, 223, 211, 0.55);
+}
+
+.hero-actions small {
+  color: #65736c;
+  text-align: center;
+}
+
+.demo-button {
+  cursor: pointer;
+  border: 1px solid #9aa9a0;
+  border-radius: 999px;
+  padding: 0.85rem 1.2rem;
+  background: transparent;
+  color: #315140;
+  font: inherit;
+  font-weight: 700;
+}
+
+.demo-button:hover {
+  border-color: #315140;
+  background: rgba(255, 255, 255, 0.7);
+}
+
 .upload:hover {
   background: #315140;
 }
@@ -142,7 +203,8 @@ h2 {
 }
 
 .workspace,
-.empty {
+.empty,
+.plot-card {
   margin-top: 2rem;
   border: 1px solid #c9d2ca;
   border-radius: 0.75rem;
@@ -155,6 +217,54 @@ h2 {
   grid-template-columns: 1fr 1fr;
   gap: 3rem;
   align-items: start;
+}
+
+.plot-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.5fr);
+  gap: 2rem;
+  align-items: end;
+  margin-bottom: 2rem;
+}
+
+.plot-heading p:not(.eyebrow) {
+  margin: 0;
+  color: #52635b;
+  line-height: 1.7;
+}
+
+.plot-controls {
+  display: grid;
+  gap: 1rem;
+}
+
+.plot-controls label {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  color: #52635b;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.plot-controls select {
+  border: 1px solid #aab5ae;
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  background: white;
+  color: #17221e;
+  font: inherit;
+}
+
+.energy-plot {
+  overflow: hidden;
+  border: 1px solid #d7ddd7;
+  border-radius: 0.6rem;
+  background: white;
+}
+
+.matterviz-energy-plot {
+  min-height: 640px;
 }
 
 .workspace p:not(.eyebrow),
@@ -179,13 +289,21 @@ pre {
   color: #7c2828;
 }
 
+.loaded-file {
+  margin: 1rem 0 -0.75rem;
+  color: #65736c;
+  font-size: 0.8rem;
+  text-align: right;
+}
+
 code {
   font-size: 0.9em;
 }
 
 @media (max-width: 760px) {
   .hero,
-  .workspace {
+  .workspace,
+  .plot-heading {
     grid-template-columns: 1fr;
   }
 
@@ -193,7 +311,7 @@ code {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .upload {
+  .hero-actions {
     justify-self: start;
   }
 }
