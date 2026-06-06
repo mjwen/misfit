@@ -26,6 +26,24 @@ npm run dev
 
 Then open the displayed local URL and select an `analysis_payload.json` file.
 
+## Dashboard architecture
+
+The dashboard is organized as a guided diagnosis rather than a gallery of report
+figures:
+
+- `Overview` ranks backend-generated findings and headline metrics.
+- `Energy`, `Forces`, and `Stress` use the same parity, residual, breakdown, outlier,
+  and inspector workflow.
+- Global subset and species filters apply across the property tabs.
+- Selecting a MatterViz point, density bin, bar, or outlier opens the linked inspector.
+
+Schema-v2 payloads carry point-to-structure, atom, species, subset, and tensor-component
+metadata for these linked interactions. The frontend requires schema version 2.
+
+Frontend components should consume typed selectors and adapters under `web/src/lib`
+rather than reading raw payload records directly. Raw structures are retained only for
+the inspector's MatterViz structure viewer.
+
 ## Check and build
 
 ```shell

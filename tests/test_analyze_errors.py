@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 from misfit.analyze_errors import build_payload
 
 
@@ -22,11 +24,87 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
 
     payload = build_payload(args)
 
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["provenance"]["structures_analyzed"] == 2
     assert payload["provenance"]["atoms_analyzed"] == 4
-    assert {"provenance", "metric_guide", "energy", "forces", "species"} <= set(payload)
+    assert {
+        "provenance",
+        "metric_guide",
+        "findings",
+        "energy",
+        "forces",
+        "species",
+    } <= set(payload)
     assert len(payload["energy"]["reference_buckets"]) == 2
     assert len(payload["forces"]["reference_magnitude_buckets"]) == 2
     assert payload["energy"]["outliers"][0]["structure"] in {0, 1}
     assert payload["raw_data"]["records"]
+
+
+def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_args):
+    """Plot points carry the identifiers needed for linked dashboard selections."""
+    args = analyze_args(
+        ["--pred", prediction_json.as_posix(), "--out-dir", str(tmp_path)]
+    )
+
+    payload = build_payload(args)
+    energy = payload["energy"]["plots"]
+    forces = payload["forces"]["plots"]
+
+    assert len(energy["ref_per_atom"]) == len(energy["structures"])
+    assert len(energy["ref_per_atom"]) == len(energy["subsets"])
+    assert len(energy["ref_per_atom"]) == len(energy["species"])
+    assert len(forces["ref_magnitude"]) == len(forces["structures"])
+    assert len(forces["ref_magnitude"]) == len(forces["atoms"])
+    assert len(forces["ref_magnitude"]) == len(forces["atomic_numbers"])
+    assert len(forces["ref_magnitude"]) == len(forces["subsets"])
+    assert len(forces["ref_magnitude"]) == len(forces["min_distances"])
+    assert forces["symbols"] == ["Si", "Si", "O", "Mg"]
+    assert {"severity", "title", "detail", "tab", "target"} <= set(
+        payload["findings"][0]
+    )
+    assert payload["stress"] == {
+        "available": False,
+        "reference_count": 0,
+        "total_structures": 2,
+    }
+
+
+def test_schema_v2_stress_summaries_and_identifiers(
+    tmp_path, prediction_json, analyze_args
+):
+    """Stress summaries expose all tensor components and linked point identifiers."""
+    frame = pd.read_json(prediction_json)
+    frame["stress"] = [
+        [1.0, 0.1, 0.2, 0.1, 2.0, 0.3, 0.2, 0.3, 3.0],
+        [2.0, 0.2, 0.4, 0.2, 4.0, 0.6, 0.4, 0.6, 6.0],
+    ]
+    frame["pred_stress"] = [
+        [1.1, 0.1, 0.3, 0.2, 1.9, 0.3, 0.1, 0.4, 3.2],
+        [1.8, 0.1, 0.4, 0.3, 4.2, 0.5, 0.5, 0.6, 5.8],
+    ]
+    frame.to_json(prediction_json)
+    args = analyze_args(
+        ["--pred", prediction_json.as_posix(), "--out-dir", str(tmp_path)]
+    )
+
+    payload = build_payload(args)
+    stress = payload["stress"]
+
+    assert stress["available"] is True
+    assert stress["reference_count"] == 2
+    assert len(stress["component_rows"]) == 9
+    assert len(stress["plots"]["ref_components"]) == 18
+    assert len(stress["plots"]["structures"]) == 18
+    assert stress["plots"]["components"][:9] == [
+        "xx",
+        "xy",
+        "xz",
+        "yx",
+        "yy",
+        "yz",
+        "zx",
+        "zy",
+        "zz",
+    ]
+    assert stress["outliers"][0]["component"] in stress["plots"]["components"]

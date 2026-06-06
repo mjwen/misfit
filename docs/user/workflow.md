@@ -18,6 +18,10 @@ The analysis step writes a backend-neutral `analysis_payload.json`. The current
 matplotlib renderer converts this payload into `report.md` and a `figures/` directory
 of PDFs.
 
+The web dashboard uses the same payload to guide interactive diagnosis. Its overview
+ranks important findings, while the Energy, Forces, and Stress tabs link parity and
+residual density plots to breakdown bars, outlier tables, and a structure inspector.
+
 ## Generate predictions
 
 Run the prediction command where `carnet` and the model checkpoint are available:
@@ -48,6 +52,22 @@ This writes `error_analysis_results/analysis_payload.json`.
 
 Future renderers and dashboards should consume this payload instead of recomputing
 metrics from `predictions.json`.
+
+## Explore the interactive dashboard
+
+Start the web application from the repository:
+
+```shell
+cd web
+npm install
+npm run dev
+```
+
+Open the displayed local URL and load `error_analysis_results/analysis_payload.json`.
+Use the overview findings as a starting point, then apply subset or species filters.
+Selecting a point, density bin, breakdown bar, or outlier opens a linked inspector.
+
+The dashboard requires payload schema version 2.
 
 ## Render the matplotlib report
 

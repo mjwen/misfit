@@ -39,6 +39,8 @@ METRIC_GUIDE = [
     "Quantile buckets use [lo, hi) intervals, except the final bucket includes hi.",
 ]
 
+STRESS_COMPONENTS = ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"]
+
 
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments."""
@@ -204,6 +206,22 @@ def _bucket(label: str, lo: float, hi: float, count: int, metrics: dict[str, Any
     }
 
 
+def _finding(
+    severity: str,
+    title: str,
+    detail: str,
+    tab: str,
+    target: dict[str, Any] | None = None,
+):
+    return {
+        "severity": severity,
+        "title": title,
+        "detail": detail,
+        "tab": tab,
+        "target": target or {},
+    }
+
+
 def _stress9(x):
     import numpy as np
 
@@ -249,6 +267,17 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     )
     z = torch.cat([torch.tensor(x) for x in df["atomic_number"]])
     struct = torch.repeat_interleave(torch.arange(len(df)), n_at.long())
+    atom_index = torch.cat([torch.arange(int(count)) for count in n_at])
+    structure_subsets = (
+        df["subset"].astype(str).tolist()
+        if "subset" in df.columns
+        else [None] * len(df)
+    )
+    atom_subsets = [structure_subsets[int(index)] for index in struct]
+    structure_species = [
+        sorted({symbol_of(int(atomic_number)) for atomic_number in numbers})
+        for numbers in df["atomic_number"]
+    ]
 
     has_cell = "cell" in df.columns
     has_pbc = "pbc" in df.columns
@@ -391,7 +420,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     force_outliers = [
         {
             "structure": int(struct[i]),
+            "atom": int(atom_index[i]),
             "atomic_number": int(z[i]),
+            "symbol": symbol_of(int(z[i])),
             "ref_force_magnitude": float(mag_ref[i]),
             "force_error_magnitude": float(fa_err[i]),
             "min_distance": float(mind[i]) if torch.isfinite(mind[i]) else None,
@@ -453,6 +484,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         s_ref, s_pred = s_ref_all[finite], s_pred_all[finite]
         if int(finite.sum()) > 0:
             serr = (s_pred - s_ref).reshape(-1)
+            finite_structures = torch.arange(len(df))[finite]
+            stress_structures = torch.repeat_interleave(finite_structures, 9)
+            stress_components = STRESS_COMPONENTS * int(finite.sum())
             stress_metrics = [
                 _metric("per-component MAE", float(serr.abs().mean()), stress_unit),
                 _metric(
@@ -468,14 +502,41 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                         "%",
                     )
                 )
+            stress_component_rows = []
+            for component_index, component in enumerate(STRESS_COMPONENTS):
+                component_error = s_pred[:, component_index] - s_ref[:, component_index]
+                stress_component_rows.append(
+                    {
+                        "component": component,
+                        "count": int(component_error.numel()),
+                        "mae": float(component_error.abs().mean()),
+                        "bias": float(component_error.mean()),
+                    }
+                )
+            stress_order = serr.abs().argsort(descending=True)[: args.top_outliers]
+            stress_outliers = [
+                {
+                    "structure": int(stress_structures[i]),
+                    "component": stress_components[int(i)],
+                    "reference": float(s_ref.reshape(-1)[i]),
+                    "prediction": float(s_pred.reshape(-1)[i]),
+                    "residual": float(serr[i]),
+                }
+                for i in stress_order
+            ]
             stress = {
                 "available": True,
                 "reference_count": int(finite.sum()),
                 "total_structures": len(df),
                 "metrics": stress_metrics,
+                "component_rows": stress_component_rows,
+                "outliers": stress_outliers,
                 "plots": {
                     "ref_components": _jsonify(s_ref.reshape(-1)),
                     "pred_components": _jsonify(s_pred.reshape(-1)),
+                    "residual_components": _jsonify(serr),
+                    "structures": _jsonify(stress_structures),
+                    "components": stress_components,
                 },
             }
 
@@ -493,8 +554,69 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 )
             )
 
+    n_bad_forces = int(torch.isnan(f_pred).sum() + torch.isinf(f_pred).sum())
+    findings = []
+    if n_bad_forces:
+        findings.append(
+            _finding(
+                "critical",
+                "Non-finite predicted forces",
+                f"{n_bad_forces} predicted force components are NaN or infinite.",
+                "overview",
+                {"kind": "numerical_health"},
+            )
+        )
+    findings.append(
+        _finding(
+            "warning" if note != "systematic overshoot" else "info",
+            f"Force {note.replace('**', '')}",
+            force_note.replace("**", ""),
+            "forces",
+            {"kind": "force_magnitude"},
+        )
+    )
+    if species_rows:
+        worst_species = max(species_rows, key=lambda row: row["mae"])
+        findings.append(
+            _finding(
+                "warning",
+                f"{worst_species['symbol']} has the largest force MAE",
+                f"Per-component MAE is {worst_species['mae']:.6f} {force_unit}.",
+                "forces",
+                {"kind": "species", "value": worst_species["symbol"]},
+            )
+        )
+    if energy_ref_buckets:
+        worst_energy_bucket = max(
+            energy_ref_buckets, key=lambda bucket: bucket["metrics"]["mae_per_atom"]
+        )
+        findings.append(
+            _finding(
+                "warning",
+                "Worst energy reference range",
+                f"{worst_energy_bucket['label']} has MAE "
+                f"{worst_energy_bucket['metrics']['mae_per_atom']:.6f} "
+                f"{energy_atom_unit}.",
+                "energy",
+                {
+                    "kind": "energy_reference_bucket",
+                    "value": worst_energy_bucket["label"],
+                },
+            )
+        )
+    findings.append(
+        _finding(
+            "info" if stress["available"] else "warning",
+            "Stress coverage",
+            f"Reference stress is available for {stress['reference_count']} of "
+            f"{stress['total_structures']} structures.",
+            "stress",
+            {"kind": "stress_coverage"},
+        )
+    )
+
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "provenance": {
             "predictions": str(pred_path),
             "checkpoint": meta.get("checkpoint"),
@@ -524,6 +646,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "stress": stress_unit,
         },
         "metric_guide": METRIC_GUIDE,
+        "findings": findings,
         "energy": {
             "metrics": [
                 _metric("MAE/atom", float(e_err.abs().mean()), energy_atom_unit),
@@ -551,6 +674,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 "pred_per_atom": _jsonify(epa_pred),
                 "error_per_atom": _jsonify(e_err),
                 "bucket_masks": [_jsonify(m) for m in energy_bucket_masks],
+                "structures": list(range(len(df))),
+                "subsets": structure_subsets,
+                "species": structure_species,
             },
         },
         "forces": {
@@ -566,6 +692,12 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 "component_error_abs": _jsonify(fc_err),
                 "vector_error_magnitude": _jsonify(fa_err),
                 "bucket_masks": [_jsonify(m) for m in force_bucket_masks],
+                "structures": _jsonify(struct),
+                "atoms": _jsonify(atom_index),
+                "atomic_numbers": _jsonify(z),
+                "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
+                "subsets": atom_subsets,
+                "min_distances": _jsonify(mind),
             },
         },
         "species": {
@@ -575,9 +707,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "subsets": subsets,
         "stress": stress,
         "numerical_health": {
-            "nan_inf_predicted_forces": int(
-                torch.isnan(f_pred).sum() + torch.isinf(f_pred).sum()
-            ),
+            "nan_inf_predicted_forces": n_bad_forces,
             "min_distance_buckets": numerical_buckets,
         },
         "raw_data": {

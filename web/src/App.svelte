@@ -1,32 +1,56 @@
 <script lang="ts">
-  import { BinnedScatterPlot } from "matterviz/plot"
+  import MetricCards from "./lib/MetricCards.svelte"
+  import ScatterPair from "./lib/ScatterPair.svelte"
+  import DiagnosticBars from "./lib/DiagnosticBars.svelte"
+  import Inspector from "./lib/Inspector.svelte"
+  import {
+    availableSpecies,
+    availableSubsets,
+    plotData,
+    type ForceView,
+    type PointMeta,
+  } from "./lib/adapters"
+  import {
+    createDemoPayload,
+    formatMetric,
+    metricValue,
+    readPayload,
+    type AnalysisPayload,
+    type DashboardTab,
+  } from "./lib/payload"
 
-  import type { AnalysisPayload, EnergyPlots, Metric } from "./lib/payload"
-  import { createDemoPayload, readPayload } from "./lib/payload"
+  let payload = $state<AnalysisPayload | null>(null)
+  let error = $state("")
+  let loadedFile = $state("")
+  let loading = $state(false)
+  let dragging = $state(false)
+  let activeTab: DashboardTab = $state("overview")
+  let subset = $state("")
+  let species = $state("")
+  let forceView: ForceView = $state("Magnitude")
+  let inspectorTitle = $state("")
+  let inspectorRecords: PointMeta[] = $state([])
+  let speciesSort = $state("atomic_number")
 
-  let payload: AnalysisPayload | null = null
-  let error = ""
-  let loadedFile = ""
-  let loading = false
-  let dragging = false
-  let energyPlots: EnergyPlots | null = null
-  let energyRange: [number, number] = [0, 1]
-  let renderMode: "density" | "points" = "density"
-  let energySeries: {
-    id: string
-    label: string
-    metadata: { structure: number }[]
-    point_ids: number[]
-    x: number[]
-    y: number[]
-  }[] = []
+  const subsets = $derived(payload ? availableSubsets(payload) : [])
+  const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
+  const stressAvailable = $derived(payload?.stress?.available === true)
+  const activeData = $derived(
+    payload && activeTab !== "overview" ? plotData(payload, activeTab, forceView, subset, species) : null,
+  )
+  const sortedOutliers = $derived(
+    (activeData?.points ?? []).toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual)).slice(0, 20),
+  )
+  const speciesRows = $derived(
+    ((payload?.species?.rows ?? []) as Record<string, unknown>[]).toSorted(
+      (left, right) => Number(right[speciesSort] ?? 0) - Number(left[speciesSort] ?? 0),
+    ),
+  )
 
   async function handleFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement
     const file = input.files?.[0]
-    if (!file) return
-
-    await loadFile(file)
+    if (file) await loadFile(file)
     input.value = ""
   }
 
@@ -41,94 +65,96 @@
     loading = true
     error = ""
     try {
-      const nextPayload = await readPayload(file)
-      prepareEnergyPlot(nextPayload)
-      payload = nextPayload
-      loadedFile = file.name
+      setPayload(await readPayload(file), file.name)
     } catch (caught) {
       payload = null
-      energyPlots = null
-      energySeries = []
-      loadedFile = ""
       error = caught instanceof Error ? caught.message : "Could not read the payload."
     } finally {
       loading = false
     }
   }
 
-  function loadDemo() {
-    payload = createDemoPayload()
-    prepareEnergyPlot(payload)
-    loadedFile = "Demo payload"
-    error = ""
+  function setPayload(next: AnalysisPayload, name: string) {
+    payload = next
+    loadedFile = name
+    activeTab = "overview"
+    subset = ""
+    species = ""
+    closeInspector()
   }
 
-  function prepareEnergyPlot(analysis: AnalysisPayload) {
-    const plots = analysis.energy?.plots
-    if (!plots || plots.ref_per_atom.length !== plots.pred_per_atom.length) {
-      energyPlots = null
-      energySeries = []
-
-      return
-    }
-    if (plots.ref_per_atom.length === 0) {
-      throw new Error("Energy plot data is empty.")
-    }
-
-    let min = Number.POSITIVE_INFINITY
-    let max = Number.NEGATIVE_INFINITY
-    for (let index = 0; index < plots.ref_per_atom.length; index += 1) {
-      const reference = plots.ref_per_atom[index]
-      const prediction = plots.pred_per_atom[index]
-      if (!Number.isFinite(reference) || !Number.isFinite(prediction)) {
-        throw new Error(`Energy plot data contains a non-finite value at structure ${index}.`)
-      }
-      min = Math.min(min, reference, prediction)
-      max = Math.max(max, reference, prediction)
-    }
-
-    energyPlots = plots
-    const padding = Math.max((max - min) * 0.04, Math.abs(max) * 0.005, 1e-6)
-    energyRange = [min - padding, max + padding]
-    energySeries = [
-      {
-        id: "energy-parity",
-        label: "Structures",
-        x: plots.ref_per_atom,
-        y: plots.pred_per_atom,
-        point_ids: plots.ref_per_atom.map((_, index) => index),
-        metadata: plots.ref_per_atom.map((_, structure) => ({ structure })),
-      },
-    ]
+  function selectRecords(title: string, records: PointMeta[]) {
+    inspectorTitle = title
+    inspectorRecords = records
   }
 
-  function metricValue(metrics: Metric[] | undefined, name: string) {
-    const value = metrics?.find((metric) => metric.name === name)?.value
+  function selectBar(row: Record<string, unknown>, label: string) {
+    const lo = Number(row.lo)
+    const hi = Number(row.hi)
+    const matching = Number.isFinite(lo) && Number.isFinite(hi)
+      ? (activeData?.points ?? []).filter((point) => point.reference >= lo && point.reference <= hi)
+      : (activeData?.points ?? []).filter((point) => point.species === row.symbol)
+    selectRecords(`${label}: ${String(row.label ?? row.symbol ?? row.component ?? "")}`, matching.slice(0, 30))
+  }
 
-    return typeof value === "number" ? value.toPrecision(4) : "Not available"
+  function activateFinding(tab: DashboardTab, target: Record<string, unknown>) {
+    if (tab === "stress" && !stressAvailable) return
+    activeTab = tab
+    if (target.kind === "species" && typeof target.value === "string") species = target.value
+  }
+
+  function activateSubset(row: Record<string, unknown>) {
+    subset = String(row.subset ?? "")
+    activeTab = "forces"
+  }
+
+  function selectDistanceBucket(row: Record<string, unknown>) {
+    if (!payload) return
+    activeTab = "forces"
+    const lo = Number(row.lo)
+    const hi = Number(row.hi)
+    const points = plotData(payload, "forces", forceView, subset, species).points
+      .filter((point) => typeof point.min_distance === "number" && point.min_distance >= lo && point.min_distance <= hi)
+      .sort((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
+    selectRecords(`Minimum-distance bucket: ${String(row.label ?? "")}`, points)
+  }
+
+  function closeInspector() {
+    inspectorTitle = ""
+    inspectorRecords = []
+  }
+
+  function cardsFor(tab: DashboardTab) {
+    if (!payload) return []
+    if (tab === "energy") {
+      return (payload.energy?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
+    }
+    if (tab === "forces") {
+      return (payload.forces?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
+    }
+
+    return (payload.stress?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
   }
 </script>
 
-<svelte:head>
-  <title>Misfit dashboard</title>
-</svelte:head>
+<svelte:head><title>Misfit dashboard</title></svelte:head>
 
 <header>
   <a class="brand" href="/">misfit</a>
   <span>Model Error Diagnostics</span>
 </header>
 
-<main>
-  <section class="hero">
+<main class:with-inspector={inspectorRecords.length > 0}>
+  <section class:compact={payload} class="hero">
     <div>
-      <p class="eyebrow">Interactive analysis</p>
-      <h1>Find where the model does not fit.</h1>
+      <p class="eyebrow">{payload ? "Loaded analysis" : "Interactive analysis"}</p>
+      <h1>{payload ? loadedFile : "Find where the model does not fit."}</h1>
       <p class="intro">
-        Load an <code>analysis_payload.json</code> produced by the Misfit Python
-        package. This shell establishes the data boundary for the MatterViz dashboard.
+        {payload
+          ? `${payload.provenance.structures_analyzed ?? "Unknown"} structures · ${payload.provenance.atoms_analyzed ?? "Unknown"} atoms`
+          : "Load an analysis_payload.json produced by Misfit to turn aggregate errors into actionable model-fitting diagnoses."}
       </p>
     </div>
-
     <div
       class:dragging
       class="hero-actions"
@@ -140,128 +166,122 @@
       role="group"
     >
       <label class="upload">
-        <span>{loading ? "Loading payload…" : "Open analysis payload"}</span>
+        <span>{loading ? "Loading payload…" : payload ? "Replace payload" : "Open analysis payload"}</span>
         <input accept=".json,application/json" onchange={handleFile} type="file" />
       </label>
-      <button class="demo-button" onclick={loadDemo}>View demo plot</button>
+      {#if !payload}<button class="demo-button" onclick={() => setPayload(createDemoPayload(), "Demo payload")}>View demo dashboard</button>{/if}
       <small>or drop <code>analysis_payload.json</code> here</small>
     </div>
   </section>
 
-  {#if error}
-    <p class="error">{error}</p>
-  {/if}
+  {#if error}<p class="error">{error}</p>{/if}
 
   {#if payload}
-    <p class="loaded-file">Loaded: {loadedFile}</p>
-    <section class="summary" aria-label="Analysis summary">
-      <article>
-        <span>Structures</span>
-        <strong>{payload.provenance.structures_analyzed ?? "Not available"}</strong>
-      </article>
-      <article>
-        <span>Atoms</span>
-        <strong>{payload.provenance.atoms_analyzed ?? "Not available"}</strong>
-      </article>
-      <article>
-        <span>Energy MAE</span>
-        <strong>{metricValue(payload.energy?.metrics, "MAE/atom")}</strong>
-      </article>
-      <article>
-        <span>Force MAE</span>
-        <strong>{metricValue(payload.forces?.metrics, "per-component MAE")}</strong>
-      </article>
+    <section class="dashboard-controls">
+      <nav class="tabs" aria-label="Dashboard sections">
+        {#each ["overview", "energy", "forces", "stress"] as tab}
+          <button
+            class:active={activeTab === tab}
+            disabled={tab === "stress" && !stressAvailable}
+            onclick={() => { activeTab = tab as DashboardTab; closeInspector() }}
+          >
+            {tab[0].toUpperCase() + tab.slice(1)}
+            {#if tab === "stress" && !stressAvailable}<small>No references</small>{/if}
+          </button>
+        {/each}
+      </nav>
+      <div class="filters">
+        <label>Subset<select bind:value={subset}><option value="">All subsets</option>{#each subsets as value}<option>{value}</option>{/each}</select></label>
+        <label>Species<select bind:value={species}><option value="">All species</option>{#each speciesOptions as value}<option>{value}</option>{/each}</select></label>
+        {#if subset || species}<button class="text-button" onclick={() => { subset = ""; species = "" }}>Clear filters</button>{/if}
+      </div>
     </section>
 
-    {#if energyPlots}
-      <section class="plot-card">
-        <div class="plot-heading">
-          <div>
-            <p class="eyebrow">Energy parity</p>
-            <h2>Predicted vs. reference energy</h2>
-          </div>
-          <div class="plot-controls">
-            <p>
-              Each point is one structure. Dense regions are binned automatically;
-              click a bin to zoom in.
-            </p>
-            <label>
-              Render mode
-              <select bind:value={renderMode}>
-                <option value="density">Density bins</option>
-                <option value="points">Points</option>
-              </select>
-            </label>
-          </div>
-        </div>
-
-        <div class="energy-plot">
-          <BinnedScatterPlot
-            series={energySeries}
-            x_axis={{
-              label: "Reference energy per atom",
-              unit: payload.units?.energy_per_atom,
-              range: energyRange,
-            }}
-            y_axis={{
-              label: "Predicted energy per atom",
-              unit: payload.units?.energy_per_atom,
-              range: energyRange,
-            }}
-            density={{
-              bin_px: 9,
-              color_scale: { type: "log", scheme: "interpolateMagma" },
-              auto_point_mode: false,
-              bin_click: "zoom",
-            }}
-            overlays={{
-              ref_lines: [
-                {
-                  x1: energyRange[0],
-                  y1: energyRange[0],
-                  x2: energyRange[1],
-                  y2: energyRange[1],
-                  color: "#315140",
-                  dash: "6 5",
-                  width: 1.5,
-                },
-              ],
-            }}
-            bind:render_mode={renderMode}
-            fullscreen_toggle={true}
-            class="matterviz-energy-plot"
-            style="height: 640px"
-          />
+    {#if activeTab === "overview"}
+      <MetricCards cards={[
+        { label: "Structures", value: payload.provenance.structures_analyzed },
+        { label: "Atoms", value: payload.provenance.atoms_analyzed },
+        { label: "Energy MAE", value: metricValue(payload.energy?.metrics, "MAE/atom"), unit: payload.units?.energy_per_atom },
+        { label: "Force MAE", value: metricValue(payload.forces?.metrics, "per-component MAE"), unit: payload.units?.force },
+        { label: "Stress MAE", value: metricValue(payload.stress?.metrics, "per-component MAE"), unit: payload.units?.stress },
+        { label: "Numerical health", value: (payload.numerical_health?.nan_inf_predicted_forces ?? 0) === 0 ? "Healthy" : "Needs attention" },
+      ]} />
+      <section class="section-card">
+        <div class="section-heading"><div><p class="eyebrow">Ranked diagnosis</p><h2>Start with these findings</h2></div><p>Findings are generated by the Python analysis and link directly to the relevant diagnostic view.</p></div>
+        <div class="findings">
+          {#each payload.findings ?? [] as finding, index}
+            <button class="finding {finding.severity}" onclick={() => activateFinding(finding.tab, finding.target)}>
+              <span class="finding-rank">{index + 1}</span>
+              <span><strong>{finding.title}</strong><small>{finding.detail}</small></span>
+              <span class="finding-target">{finding.tab}</span>
+            </button>
+          {/each}
         </div>
       </section>
-    {:else}
-      <section class="workspace">
-        <div>
-          <p class="eyebrow">MatterViz workspace</p>
-          <h2>Energy plot data unavailable</h2>
-          <p>
-            This payload does not contain matching reference and predicted per-atom
-            energy arrays.
-          </p>
+      <section class="section-card">
+        <div class="section-heading"><div><p class="eyebrow">Dataset and numerical health</p><h2>Interactive breakdowns</h2></div><p>Use subset groups and minimum-neighbor distance to expose domain and geometry-dependent errors.</p></div>
+        <div class="bar-grid">
+          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" maeKey="energy_mae_per_atom" biasKey="force_mae" maeLabel="Energy MAE/atom" biasLabel="Force MAE" onselect={activateSubset} />
+          <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" maeKey="force_mae" biasKey="" maeLabel="Force MAE" onselect={selectDistanceBucket} />
         </div>
-        <pre>{JSON.stringify(payload.provenance, null, 2)}</pre>
+      </section>
+    {:else if activeData}
+      <MetricCards cards={cardsFor(activeTab)} />
+      <section class="section-card">
+        <div class="section-heading">
+          <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{activeData.label}</h2></div>
+          <div class="view-controls">
+            <p>{activeData.points.length} records match the active filters. Select a point or density bin to inspect it.</p>
+            {#if activeTab === "forces"}
+              <label>Force view<select bind:value={forceView}>{#each ["Magnitude", "Pooled components", "Fx", "Fy", "Fz"] as value}<option>{value}</option>{/each}</select></label>
+            {/if}
+          </div>
+        </div>
+        {#if activeTab === "forces" && payload.forces?.auto_note}<p class="auto-note">{payload.forces.auto_note.replaceAll("**", "")}</p>{/if}
+        <ScatterPair data={activeData} onselect={selectRecords} />
+      </section>
+
+      <section class="section-card">
+        <div class="section-heading"><div><p class="eyebrow">Error breakdowns</p><h2>Where errors concentrate</h2></div><p>Select a bar to inspect records in that range or species.</p></div>
+        <div class="bar-grid">
+          {#if activeTab === "energy"}
+            <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" onselect={(row) => selectBar(row, "Energy bucket")} />
+            <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" onselect={(row) => selectBar(row, "Size bucket")} />
+          {:else if activeTab === "forces"}
+            <DiagnosticBars title="Reference-force magnitude" rows={payload.forces?.reference_magnitude_buckets ?? []} labelKey="label" maeKey="mae" biasKey="mag_bias" onselect={(row) => selectBar(row, "Force bucket")} />
+            <article class="bar-panel">
+              <div class="bar-title"><h3>Per-species force error</h3><label>Sort<select bind:value={speciesSort}><option value="atomic_number">Atomic number</option><option value="mae">MAE</option><option value="bias">Bias</option></select></label></div>
+              <DiagnosticBars title="Species" rows={speciesRows} labelKey="symbol" maeKey="mae" biasKey="bias" onselect={(row) => selectBar(row, "Species")} />
+            </article>
+          {:else}
+            <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" onselect={(row) => selectBar(row, "Stress component")} />
+          {/if}
+        </div>
+      </section>
+
+      <section class="section-card">
+        <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Highest absolute residuals</h2></div><p>Sorted by absolute residual after global filters.</p></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Structure</th><th>Atom</th><th>Species</th><th>Component</th><th>Reference</th><th>Residual</th></tr></thead>
+            <tbody>
+              {#each sortedOutliers as record}
+                <tr onclick={() => selectRecords("Selected outlier", [record])}>
+                  <td>{record.structure}</td><td>{record.atom ?? "—"}</td><td>{record.species ?? "—"}</td><td>{record.component ?? "—"}</td><td>{formatMetric(record.reference)}</td><td>{formatMetric(record.residual)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       </section>
     {/if}
   {:else}
-    <section class="empty">
-      <p class="eyebrow">Three-stage workflow</p>
-      <ol>
-        <li><code>misfit-predict</code> evaluates the model.</li>
-        <li><code>misfit-analyze</code> creates the payload.</li>
-        <li>The web dashboard explores the result.</li>
-      </ol>
-    </section>
+    <section class="empty"><p class="eyebrow">Three-stage workflow</p><ol><li><code>misfit-predict</code> evaluates the model.</li><li><code>misfit-analyze</code> creates the payload.</li><li>The dashboard guides diagnosis.</li></ol></section>
   {/if}
 </main>
 
-<footer>
-  <span>
-    Developed by
-    <a href="https://github.com/wengroup" rel="noreferrer" target="_blank">WenGroup</a>
-  </span>
-</footer>
+{#if payload && inspectorRecords.length}
+  <Inspector {payload} title={inspectorTitle} records={inspectorRecords} onclose={closeInspector} />
+{/if}
+
+<footer><span>Developed by <a href="https://github.com/wengroup" rel="noreferrer" target="_blank">WenGroup</a></span></footer>

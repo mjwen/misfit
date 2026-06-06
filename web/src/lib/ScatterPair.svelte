@@ -1,0 +1,91 @@
+<script lang="ts">
+  import { BinnedScatterPlot } from "matterviz/plot"
+  import type { PointMeta, PlotData } from "./adapters"
+
+  let { data, onselect }: { data: PlotData; onselect: (title: string, records: PointMeta[]) => void } = $props()
+  let renderMode: "density" | "points" = $state("density")
+
+  const series = $derived([
+    {
+      id: "records",
+      label: data.label,
+      x: data.points.map((point) => point.reference),
+      y: data.points.map((point) => point.prediction),
+      point_ids: data.points.map((_, index) => index),
+      metadata: data.points,
+    },
+  ])
+  const residualSeries = $derived([
+    {
+      id: "residuals",
+      label: `${data.label} residual`,
+      x: data.points.map((point) => point.reference),
+      y: data.points.map((point) => point.residual),
+      point_ids: data.points.map((_, index) => index),
+      metadata: data.points,
+    },
+  ])
+  const range = $derived(extent(data.points.flatMap((point) => [point.reference, point.prediction])))
+  const residualRange = $derived(extent(data.points.map((point) => point.residual)))
+
+  function selectPoint(payload: { point: { metadata?: Record<string, unknown> } }) {
+    if (payload.point.metadata) onselect("Selected record", [payload.point.metadata as PointMeta])
+  }
+
+  function selectBin(payload: { bin: { x_range: [number, number]; y_range: [number, number] } }, residual = false) {
+    const [x0, x1] = payload.bin.x_range
+    const [y0, y1] = payload.bin.y_range
+    const records = data.points
+      .filter((point) => point.reference >= x0 && point.reference <= x1)
+      .filter((point) => {
+        const value = residual ? point.residual : point.prediction
+
+        return value >= y0 && value <= y1
+      })
+      .sort((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
+      .slice(0, 30)
+    onselect("Selected density bin", records)
+  }
+
+  function extent(values: number[]): [number, number] {
+    if (!values.length) return [0, 1]
+    const min = Math.min(...values)
+    const max = Math.max(...values)
+    const padding = Math.max((max - min) * 0.06, Math.abs(max) * 0.005, 1e-6)
+
+    return [min - padding, max + padding]
+  }
+</script>
+
+<div class="plot-pair">
+  <article class="plot-panel">
+    <h3>Parity</h3>
+    <BinnedScatterPlot
+      {series}
+      x_axis={{ label: `Reference ${data.label}`, unit: data.unit, range }}
+      y_axis={{ label: `Predicted ${data.label}`, unit: data.unit, range }}
+      density={{ bin_px: 9, color_scale: { type: "log", scheme: "interpolateMagma" }, auto_point_mode: false, bin_click: "zoom" }}
+      overlays={{ ref_lines: [{ x1: range[0], y1: range[0], x2: range[1], y2: range[1], color: "#315140", dash: "6 5", width: 1.5 }] }}
+      bind:render_mode={renderMode}
+      on_point_click={selectPoint}
+      on_density_zoom={(payload) => selectBin(payload)}
+      fullscreen_toggle={true}
+      style="height: 470px"
+    />
+  </article>
+  <article class="plot-panel">
+    <h3>Residual</h3>
+    <BinnedScatterPlot
+      series={residualSeries}
+      x_axis={{ label: `Reference ${data.label}`, unit: data.unit }}
+      y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange }}
+      density={{ bin_px: 9, color_scale: { type: "log", scheme: "interpolateMagma" }, auto_point_mode: false, bin_click: "zoom" }}
+      overlays={{ ref_lines: [{ x1: range[0], y1: 0, x2: range[1], y2: 0, color: "#315140", dash: "6 5", width: 1.5 }] }}
+      bind:render_mode={renderMode}
+      on_point_click={selectPoint}
+      on_density_zoom={(payload) => selectBin(payload, true)}
+      fullscreen_toggle={true}
+      style="height: 470px"
+    />
+  </article>
+</div>
