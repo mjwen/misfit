@@ -8,7 +8,7 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(circle at 90% 0%, rgba(204, 223, 211, 0.8), transparent 35rem), #f2f5ef; }
 button, select { font: inherit; }
 button { cursor: pointer; }
-header, main, footer { width: min(1380px, calc(100% - 2rem)); margin-inline: auto; }
+header, main, footer { width: min(1320px, calc(100% - 8rem)); margin-inline: auto; }
 header { display: flex; align-items: baseline; gap: 1rem; padding-block: 1.5rem; color: #52635b; }
 .brand { color: #17221e; font-family: Georgia, serif; font-size: 1.5rem; font-weight: 700; text-decoration: none; }
 main { padding-block: 2rem 5rem; transition: margin 180ms ease; }
@@ -82,11 +82,12 @@ tbody tr:hover { background: #eef4ef; }
 .reset-button { width: 100%; margin-top: 1rem; }
 .empty { color: #52635b; line-height: 1.7; }
 @media (max-width: 1000px) {
-  main.with-inspector { width: min(1380px, calc(100% - 2rem)); margin-inline: auto; }
+  main.with-inspector { width: min(1320px, calc(100% - 4rem)); margin-inline: auto; }
   .plot-pair, .bar-grid { grid-template-columns: 1fr; }
   .inspector { width: min(28rem, 90vw); }
 }
 @media (max-width: 760px) {
+  header, main, footer, main.with-inspector { width: calc(100% - 2rem); }
   .hero, .section-heading { grid-template-columns: 1fr; }
   .dashboard-controls { position: static; display: grid; }
   .filters label { display: grid; }
