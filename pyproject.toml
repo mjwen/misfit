@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools >= 42", "versioningit >= 2", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "misfit"
+authors = [{name = "Mingjian Wen", email = "wenxx151@gmail.com"}]
+description = "Misfit: visual diagnosis of model prediction errors."
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "torch",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+doc = ["jupyter-book","ipython"]
+
+[project.scripts]
+misfit-analyze = "misfit.analyze_errors:main"
+misfit-plot = "misfit.plot_matplotlib:main"
+misfit-predict = "misfit.get_predictions:main"
+
+[tool.versioningit.vcs]
+method = "git"
+default-tag = "0.0.1"
+
+[tool.ruff]
+src = ["src", "tests"]
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "I"    # import sorting
+]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+ignore_missing_imports = true
+no_strict_optional = true

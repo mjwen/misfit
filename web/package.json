@@ -1,0 +1,25 @@
+{
+  "name": "misfit-web",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "matterviz": "^0.3.7",
+    "svelte": "^5.56.2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.1.2",
+    "svelte-check": "^4.3.6",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16"
+  }
+}
