@@ -1,0 +1,80 @@
+# Error analysis workflow
+
+Misfit separates model evaluation from error analysis and rendering. This lets you run
+the model once and revisit the resulting analysis without loading the model again.
+
+## What the analysis provides
+
+- Headline energy, force, and stress MAE, RMSE, and bias.
+- Breakdowns by force magnitude, energy, structure size, chemical species, and dataset
+  subset when available.
+- Parity and residual plots for energy, force components, and stress.
+- Scatter views for identifying outliers and density views for understanding the main
+  data distribution.
+- Tables listing the worst structures and atoms.
+- NaN/Inf counts and an error-versus-neighbor-distance scan.
+
+The analysis step writes a backend-neutral `analysis_payload.json`. The current
+matplotlib renderer converts this payload into `report.md` and a `figures/` directory
+of PDFs.
+
+## Generate predictions
+
+Run the prediction command where `carnet` and the model checkpoint are available:
+
+```shell
+misfit-predict \
+  --checkpoint /path/to/checkpoint.ckpt \
+  --test-json /path/to/test.json \
+  --n-sample 2000 \
+  --device cpu
+```
+
+A few thousand structures are generally sufficient for stable statistics. By default,
+the command stops with an error if the test set contains chemical elements the model
+was not trained on. Add `--skip-unsupported-species` to drop those structures and
+continue.
+
+## Build the analysis payload
+
+Convert the saved predictions into a backend-neutral payload. This step runs quickly
+and does not require loading the trained model:
+
+```shell
+misfit-analyze --pred error_analysis_results/predictions.json
+```
+
+This writes `error_analysis_results/analysis_payload.json`.
+
+Future renderers and dashboards should consume this payload instead of recomputing
+metrics from `predictions.json`.
+
+## Render the matplotlib report
+
+Render the payload as a Markdown report and PDF figures:
+
+```shell
+misfit-plot --payload error_analysis_results/analysis_payload.json
+```
+
+Open `error_analysis_results/report.md` to inspect the results. The report defines the
+metrics it presents, so it can be read and shared without referring back to the source
+code.
+
+## Common options
+
+| Option | Step | Purpose |
+| --- | --- | --- |
+| `--n-sample` | Prediction | Number of structures to evaluate. |
+| `--device` | Prediction | Model evaluation device, such as `cpu` or `cuda`. |
+| `--skip-unsupported-species` | Prediction | Drop out-of-domain structures instead of stopping. |
+| `--n-buckets` | Analysis | Granularity of breakdown tables and plots. |
+| `--top-outliers` | Analysis | Number of worst cases to include. |
+| `--energy-unit` / `--length-unit` | Analysis | Axis and label units; values are not converted. |
+
+## Dataset notes
+
+- Add a `subset` column to the dataset, such as bulk, surface, cluster, or molecule, to
+  include a per-subset accuracy breakdown.
+- Stress metrics use only structures that carry a reference stress. Structures with
+  `stress = null` are excluded from those metrics.

@@ -1,0 +1,33 @@
+version: 1
+project:
+  title: Misfit
+  authors:
+    - name: Mingjian Wen
+  bibliography:
+    - references.bib
+  exports:
+    - format: pdf
+      template: plain_latex_book
+      output: exports/book.pdf
+  toc:
+    - file: index.md
+    - title: User Guide
+      children:
+        - file: user/install.md
+        - file: user/workflow.md
+    - title: Developer Guide
+      children:
+        - file: dev/install.md
+        - file: dev/code_style.md
+        - file: dev/web.md
+    - title: Reference
+      children:
+        - file: reference/api.md
+    - title: About
+      children:
+        - file: about/changelog.md
+        - file: about/contributing.md
+site:
+  options:
+    folders: true
+  template: book-theme

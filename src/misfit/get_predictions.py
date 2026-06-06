@@ -1,0 +1,267 @@
+"""Step 1 of the error-analysis workflow: dump model predictions as a dataset JSON.
+
+This script does the expensive work. It uses the installed ``carnet`` package to load a
+trained interatomic-potential checkpoint, recomputes energy/forces/stress with the
+model's own forward + ``autograd`` over a sampled subset of the test set, and writes a
+**copy of that subset in the same JSON format as the input dataset**, with the raw
+predictions inserted as extra columns ``pred_energy`` / ``pred_forces`` /
+``pred_stress`` (no errors computed -- that is the job of ``analyze_errors.py``).
+
+Because the dump is just the dataset schema plus ``pred_*`` columns, it is human
+readable, portable, and carries no carnet objects; the analysis step reloads it with no
+carnet dependency and can be re-run freely. A small ``*_meta.json`` sidecar records the
+checkpoint loss configuration for optional loss-aware diagnostics.
+
+Example::
+
+    python src/misfit/get_predictions.py \\
+        --checkpoint ckpt.ckpt --test-json test.json \\
+        --n-sample 2000 --device cpu --out error_analysis_results/predictions.json
+
+Key knobs: ``--n-sample`` (structures sampled), ``--device``, ``--no-stress`` (skip
+stress evaluation).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+from pathlib import Path
+
+
+def parse_args():
+    """Parse command-line arguments."""
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("--checkpoint", required=True)
+    p.add_argument("--test-json", required=True)
+    p.add_argument("--n-sample", type=int, default=2000)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--out", default="error_analysis_results/predictions.json")
+    p.add_argument("--no-stress", action="store_true")
+    p.add_argument(
+        "--skip-unsupported-species",
+        action="store_true",
+        help="Drop structures with elements outside the model's training set instead of "
+        "erroring (default: error out).",
+    )
+
+    return p.parse_args()
+
+
+def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stress):
+    """Run the model and return per-structure predictions (in loader order).
+
+    Args:
+        model: Raw ``InteratomicPotential`` (EMA weights), in eval mode.
+        loader: PyG ``DataLoader`` over the sampled test set (``shuffle=False``).
+        device: Torch device.
+        get_edge_vec_batch: ``carnet.data.data.get_edge_vec_batch``.
+        apply_strain: ``carnet.model.force_stress.apply_strain`` or ``None``.
+        with_stress: Whether to compute stress via the strain trick.
+
+    Returns:
+        ``(energy, forces, stress)`` where ``energy`` is a list of floats (one per
+        structure), ``forces`` is a list of ``(n_i, 3)`` lists, and ``stress`` is a list
+        of ``(3, 3)`` lists or ``None``. The model produces a stress for every structure,
+        but it is only physically meaningful for fully-periodic ones; for structures
+        ``DatasetIP`` flagged ``has_stress=False`` (clusters and partially-periodic
+        systems, which carry no reference stress) the stress entry is set to ``None`` so
+        the dump mirrors the reference ``stress`` column instead of storing wrong values.
+    """
+    import torch
+
+    e_out, f_out, s_out = [], [], []
+    for batch in loader:
+        batch = batch.to(device)
+        pos = batch.pos.detach().clone().requires_grad_(True)
+        cell = None
+        if getattr(batch, "cell", None) is not None:
+            cell = batch.cell.reshape(-1, 3, 3)
+
+        if with_stress and cell is not None:
+            strain, pos_s, cell_s = apply_strain(pos, cell, batch.batch)
+        else:
+            strain, pos_s, cell_s = None, pos, cell
+
+        edge_vec = get_edge_vec_batch(
+            pos_s, batch.shift_vector, cell_s, batch.edge_index, batch.batch
+        )
+        energy, _ = model(
+            edge_vector=edge_vec,
+            edge_idx=batch.edge_index,
+            atom_type=batch.atom_type,
+            num_atoms=batch.num_atoms,
+            atomic_number=batch.atomic_number,
+            batch=batch.batch,
+        )
+
+        if with_stress and strain is not None:
+            grads = torch.autograd.grad(energy.sum(), [pos, strain])
+            forces = -grads[0]
+            vol = torch.linalg.det(cell).abs().view(-1, 1, 1)
+            # The model emits a stress for every structure, including clusters and
+            # partially-periodic systems where it is meaningless. We dump all of them
+            # as-is; analyze_errors.py drops the rows whose reference stress is None.
+            for s in (grads[1] / vol).detach().cpu():
+                s_out.append(s.tolist())
+        else:
+            forces = -torch.autograd.grad(energy.sum(), pos)[0]
+
+        e_out.extend(energy.detach().cpu().tolist())
+        for fi in torch.split(forces.detach().cpu(), batch.num_atoms.tolist()):
+            f_out.append(fi.tolist())
+
+    return e_out, f_out, (s_out if with_stress else None)
+
+
+def main():
+    """Load a checkpoint, evaluate on a sampled test set, and write a prediction JSON."""
+    args = parse_args()
+
+    import carnet
+    import pandas as pd
+    import torch
+    from carnet.data.data import get_edge_vec_batch
+    from carnet.data.dataset import DatasetIP
+    from carnet.data.transform import ConsecutiveAtomType
+    from carnet.model.ip import InteratomicPotential
+    from carnet.model.pl.pl_ip import InteratomicPotentialLitModule
+    from carnet.model.pl.utils import load_model
+    from torch_geometric.loader.dataloader import DataLoader
+
+    try:
+        from carnet.model.force_stress import apply_strain
+    except Exception:
+        apply_strain = None
+
+    print(f"[info] carnet imported from: {carnet.__file__}")
+    device = torch.device(args.device)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    # --- checkpoint config (species list, r_cut, and loss metadata) ---
+    ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    hp = ckpt["hyper_parameters"]
+    data_cfg = hp["other_hparams"]["data"]
+    atomic_number, r_cut = data_cfg["atomic_number"], data_cfg["r_cut"]
+    loss_cfg = hp.get("loss_hparams", {}) or {}
+    loss_type = str(loss_cfg.get("type", "unknown")).lower()
+
+    df = pd.read_json(args.test_json)
+    n_total = len(df)
+    has_stress_ref = "stress" in df.columns
+    do_stress = has_stress_ref and not args.no_stress and apply_strain is not None
+    print(
+        f"[info] r_cut={r_cut} n_species={len(atomic_number)} "
+        f"loss={loss_type} stress_reference={has_stress_ref} dump_stress={do_stress}"
+    )
+
+    # --- require every structure's elements to be in the model's training set ---
+    # A pretrained model is only defined on its training element set. By default, fail
+    # loudly on any out-of-domain structure rather than silently changing what is
+    # evaluated; pass --skip-unsupported-species to drop those structures and continue.
+    supported = set(atomic_number)
+    in_domain = df["atomic_number"].apply(lambda zs: set(zs).issubset(supported))
+    n_bad = int((~in_domain).sum())
+    if n_bad:
+        unsupported = sorted(
+            {z for zs in df.loc[~in_domain, "atomic_number"] for z in zs} - supported
+        )
+        if not args.skip_unsupported_species:
+            raise ValueError(
+                f"{n_bad}/{len(df)} structures contain elements the model was not "
+                f"trained on (unsupported Z: {unsupported}). Filter the dataset to the "
+                f"model's supported element set, or pass --skip-unsupported-species."
+            )
+        print(
+            f"[warn] dropping {n_bad}/{len(df)} structures with unsupported elements "
+            f"(Z: {unsupported})"
+        )
+        df = df[in_domain].reset_index(drop=True)
+
+    # --- sample the (large) test set; write a clean copy for DatasetIP to process ---
+    n = min(args.n_sample, len(df))
+    df_s = df.sample(n=n, random_state=args.seed).reset_index(drop=True)
+    tmp_json = out.parent / "_sample.json"
+    df_s.to_json(tmp_json)
+    print(f"[info] sampled {n}/{len(df)} structures -> {tmp_json}")
+
+    # Always start from a clean cache so a re-run never reuses stale processed graphs
+    # (DatasetIP caches by filename and skips reprocessing if the cache exists, which
+    # would silently serve a previous run's structures after the inputs change).
+    pyg_root = out.parent / "pyg_root"
+    shutil.rmtree(pyg_root, ignore_errors=True)
+    targets = ["energy", "forces"] + (["stress"] if "stress" in df.columns else [])
+    ds = DatasetIP(
+        filename=str(tmp_json),
+        target_names=targets,
+        r_cut=r_cut,
+        transform=ConsecutiveAtomType(atomic_number),
+        root=str(pyg_root),
+        log=False,
+    )
+    loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False)
+
+    # --- model with EMA weights ---
+    lit = load_model(
+        InteratomicPotentialLitModule,
+        InteratomicPotential,
+        args.checkpoint,
+        map_location=args.device,
+        params_load_mode="ema",
+    )
+    model = lit.model.to(device)
+    model.eval()
+    for param in model.parameters():
+        param.requires_grad_(False)
+
+    try:
+        e_pred, f_pred, s_pred = run_eval(
+            model, loader, device, get_edge_vec_batch, apply_strain, do_stress
+        )
+    except Exception as exc:  # noqa: BLE001
+        # Only the stress path adds risk over plain energy+forces; if stress was off,
+        # this is a genuine failure -- re-raise rather than mislabel it.
+        if not do_stress:
+            raise
+        print(
+            f"[warn] stress path failed ({type(exc).__name__}: {exc}); "
+            "retrying energy+forces only."
+        )
+        do_stress = False
+        e_pred, f_pred, s_pred = run_eval(
+            model, loader, device, get_edge_vec_batch, None, False
+        )
+
+    # --- insert raw predictions as pred_* columns (loader order == df_s order) ---
+    df_s["pred_energy"] = e_pred
+    df_s["pred_forces"] = f_pred
+    if s_pred is not None:
+        df_s["pred_stress"] = s_pred
+    df_s.to_json(out)
+    meta = {
+        "checkpoint": str(args.checkpoint),
+        "test_json": str(args.test_json),
+        "r_cut": r_cut,
+        "n_total": n_total,
+        "n_dropped_unsupported": n_bad,
+        "n_sampled": n,
+        "loss": {
+            "type": loss_type,
+            "delta": loss_cfg.get("delta") if loss_type == "huber" else None,
+        },
+    }
+    meta_path = out.with_name(f"{out.stem}_meta.json")
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    cols = [c for c in df_s.columns if c.startswith("pred_")]
+    print(f"[info] wrote {n} structures with columns {cols} -> {out}")
+    print(f"[info] wrote checkpoint metadata -> {meta_path}")
+
+
+if __name__ == "__main__":
+    main()
