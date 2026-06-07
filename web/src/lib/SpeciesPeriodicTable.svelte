@@ -5,16 +5,18 @@
   import { type ColorScale } from "./colorSchemes"
 
   let {
+    title = "Per-species force error",
     rows,
     unit,
     onselect,
   }: {
+    title?: string
     rows: Record<string, unknown>[]
     unit?: string
     onselect: (row: Record<string, unknown>) => void
   } = $props()
 
-  type Metric = "mae" | "bias" | "count"
+  type Metric = "mae" | "rmse" | "bias" | "count"
   let metric = $state<Metric>("mae")
   let scheme = $state("interpolateMagma")
   let scale = $state<ColorScale>("log")
@@ -51,7 +53,7 @@
   const color_scale_range = $derived<[number | null, number | null]>(
     metric === "bias" ? [-biasMax, biasMax] : [null, null],
   )
-  const metricLabel = $derived({ mae: "MAE", bias: "Signed bias", count: "Count" }[metric])
+  const metricLabel = $derived({ mae: "MAE", rmse: "RMSE", bias: "Signed bias", count: "Count" }[metric])
   // Count is dimensionless; MAE and bias carry the force unit.
   const colorBarTitle = $derived(metric === "count" || !unit ? metricLabel : `${metricLabel} (${unit})`)
 
@@ -72,12 +74,13 @@
 
 <article class="bar-panel">
   <div class="bar-title">
-    <h3>Per-species force error</h3>
+    <h3>{title}</h3>
     <div class="controls">
       <label>
         Metric
         <select bind:value={metric}>
           <option value="mae">MAE</option>
+          <option value="rmse">RMSE</option>
           <option value="bias">Signed bias</option>
           <option value="count">Count</option>
         </select>
@@ -111,6 +114,7 @@
             <strong>{element.name} ({element.symbol})</strong>
             {#if row}
               <span>MAE: {format(row.mae)}{unit ? ` ${unit}` : ""}</span>
+              <span>RMSE: {format(row.rmse)}{unit ? ` ${unit}` : ""}</span>
               <span>Bias: {format(row.bias)}{unit ? ` ${unit}` : ""}</span>
               <span>Count: {format(row.count)}</span>
             {:else}

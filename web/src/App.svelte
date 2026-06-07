@@ -4,11 +4,19 @@
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
+  import MetricsTable from "./lib/MetricsTable.svelte"
   import {
     availableSpecies,
     availableSubsets,
-    forceMagnitudeBuckets,
+    energyMetricsRows,
+    energySpeciesRows,
+    forceSpeciesRows,
+    forceErrorBuckets,
+    forceMetricsRows,
     plotData,
+    stressMetricsRows,
+    FORCE_QUANTITIES,
+    type ForceQuantity,
     type ForceView,
     type PointMeta,
   } from "./lib/adapters"
@@ -27,7 +35,7 @@
   let loadedFile = $state("")
   let loading = $state(false)
   let dragging = $state(false)
-  let activeTab: DashboardTab = $state("overview")
+  let activeTab = $state<DashboardTab>("overview")
   let subset = $state("")
   let species = $state("")
   let forceView: ForceView = $state("Magnitude")
@@ -43,12 +51,33 @@
   const sortedOutliers = $derived(
     (activeData?.points ?? []).toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual)).slice(0, 20),
   )
-  const speciesRows = $derived((payload?.species?.rows ?? []) as Record<string, unknown>[])
-  let forceBucketCount = $state(8)
-  let barPalette = $state(categoricalPalettes[0].value)
-  const forceBuckets = $derived(
-    payload ? forceMagnitudeBuckets(payload, forceBucketCount, subset, species) : [],
+  const speciesRows = $derived(
+    payload && activeTab === "forces" ? (forceSpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
   )
+  let forceBucketCount = $state(8)
+  let forceQuantity = $state<ForceQuantity>("magnitude")
+  let barPalette = $state(categoricalPalettes[0].value)
+  let energyBucketX = $state<"reference" | "size">("reference")
+  const energySpecies = $derived(
+    payload && activeTab === "energy" ? (energySpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
+  )
+  const tabMetrics = $derived(
+    !payload || activeTab === "overview"
+      ? []
+      : activeTab === "energy"
+        ? energyMetricsRows(payload)
+        : activeTab === "forces"
+          ? forceMetricsRows(payload)
+          : stressMetricsRows(payload),
+  )
+  const tabMetricsUnit = $derived(
+    activeTab === "energy" ? payload?.units?.energy_per_atom : activeTab === "forces" ? payload?.units?.force : payload?.units?.stress,
+  )
+  const tabMetricsHeader = $derived(activeTab === "forces" ? "Force view" : activeTab === "stress" ? "Component" : "")
+  const forceBuckets = $derived(
+    payload ? forceErrorBuckets(payload, forceBucketCount, subset, species, forceQuantity) : [],
+  )
+  const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   // Shared categorical palette applied to every bar chart in the dashboard.
   const barColors = $derived(
     categoricalPalettes.find((palette) => palette.value === barPalette)?.colors ?? [],
@@ -115,6 +144,15 @@
     activeTab = "forces"
   }
 
+  function selectEnergySpecies(row: Record<string, unknown>) {
+    if (!payload) return
+    const symbol = String(row.symbol ?? "")
+    const points = plotData(payload, "energy", forceView, subset, symbol).points
+      .toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
+      .slice(0, 30)
+    selectRecords(`Structures containing ${symbol}`, points)
+  }
+
   function selectDistanceBucket(row: Record<string, unknown>) {
     if (!payload) return
     activeTab = "forces"
@@ -131,17 +169,6 @@
     inspectorRecords = []
   }
 
-  function cardsFor(tab: DashboardTab) {
-    if (!payload) return []
-    if (tab === "energy") {
-      return (payload.energy?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
-    }
-    if (tab === "forces") {
-      return (payload.forces?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
-    }
-
-    return (payload.stress?.metrics ?? []).map((metric) => ({ label: metric.name, value: metric.value, unit: metric.unit ?? undefined }))
-  }
 </script>
 
 <svelte:head><title>Misfit dashboard</title></svelte:head>
@@ -233,7 +260,7 @@
         </div>
       </section>
     {:else if activeData}
-      <MetricCards cards={cardsFor(activeTab)} />
+      <MetricsTable rows={tabMetrics} unit={tabMetricsUnit} firstHeader={tabMetricsHeader} />
       <section class="section-card">
         <div class="section-heading">
           <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{activeData.label}</h2></div>
@@ -258,12 +285,32 @@
         {#key activeTab}
           <div class="bar-grid">
             {#if activeTab === "energy"}
-              <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors} onselect={(row) => selectBar(row, "Energy bucket")} />
-              <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors} onselect={(row) => selectBar(row, "Size bucket")} />
+              {@const energyByReference = energyBucketX === "reference"}
+              <div class="full-span">
+                <DiagnosticBars
+                  title=""
+                  xLabel={energyByReference ? "Reference energy bucket" : "Structure-size bucket"}
+                  rows={(energyByReference ? payload.energy?.reference_buckets : payload.energy?.structure_size_buckets) ?? []}
+                  labelKey="label" maeKey="mae_per_atom" biasKey="bias" maeLabel="MAE" biasLabel="Signed bias"
+                  yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors}
+                  onselect={(row) => selectBar(row, energyByReference ? "Energy bucket" : "Size bucket")}
+                >
+                  {#snippet controls()}
+                    <label>X axis<select bind:value={energyBucketX}>
+                      <option value="reference">Reference energy</option>
+                      <option value="size">Structure size</option>
+                    </select></label>
+                  {/snippet}
+                </DiagnosticBars>
+              </div>
+              <div class="full-span">
+                <SpeciesPeriodicTable title="Per-species energy error" rows={energySpecies} unit={payload.units?.energy_per_atom} onselect={selectEnergySpecies} />
+              </div>
             {:else if activeTab === "forces"}
               <div class="full-span">
-                <DiagnosticBars title="Error by reference-force magnitude" xLabel="Reference-force magnitude" rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" maeKey="mae" biasKey="mag_bias" maeLabel="MAE" biasLabel="Signed bias" yLabel="Force error" unit={payload.units?.force} colors={barColors} onselect={(row) => selectBar(row, "Force bucket")}>
+                <DiagnosticBars title="" xLabel="Reference magnitude" rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" maeKey="mae" biasKey={forceQtyMeta.signed ? "bias" : ""} maeLabel="MAE" biasLabel="Signed bias" yLabel={forceQtyMeta.unit === "deg" ? "Angle" : "Force error"} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors} onselect={(row) => selectBar(row, "Force bucket")}>
                   {#snippet controls()}
+                    <label>Quantity<select bind:value={forceQuantity}>{#each FORCE_QUANTITIES as q}<option value={q.value}>{q.label}</option>{/each}</select></label>
                     <label>Buckets<select bind:value={forceBucketCount}>{#each [4, 6, 8, 10, 12, 16, 20] as value}<option {value}>{value}</option>{/each}</select></label>
                     <label>Color<select bind:value={barPalette}>{#each categoricalPalettes as palette}<option value={palette.value}>{palette.label}</option>{/each}</select></label>
                   {/snippet}
@@ -273,7 +320,7 @@
                 <SpeciesPeriodicTable rows={speciesRows} unit={payload.units?.force} onselect={(row) => selectBar(row, "Species")} />
               </div>
             {:else}
-              <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" yLabel="Stress error" unit={payload.units?.stress} colors={barColors} onselect={(row) => selectBar(row, "Stress component")} />
+              <DiagnosticBars title="" xLabel="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" yLabel="Stress error" unit={payload.units?.stress} colors={barColors} onselect={(row) => selectBar(row, "Stress component")} />
             {/if}
           </div>
         {/key}

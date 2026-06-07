@@ -21,6 +21,8 @@
   let residualRenderMode: "density" | "points" = $state("density")
   let scheme = $state("interpolateMagma")
   let scale = $state<ColorScale>("log")
+  // Lighter, thinner gridlines than matterviz's default (matches the bar charts).
+  const gridStyle = { stroke: "#c2ccc3", "stroke-width": 0.8, "stroke-dasharray": "3" }
 
   const series = $derived([
     {
@@ -44,6 +46,8 @@
   ])
   const range = $derived(extent(data.points.flatMap((point) => [point.reference, point.prediction])))
   const residualRange = $derived(extent(data.points.map((point) => point.residual)))
+  // Sentence-case the quantity inside axis labels (e.g. "Reference force magnitude").
+  const axisLabel = $derived(data.label.toLowerCase())
 
   function selectPoint(payload: { point: { metadata?: Record<string, unknown> } }) {
     if (payload.point.metadata) onselect("Selected record", [payload.point.metadata as PointMeta])
@@ -82,8 +86,8 @@
     <h3>Parity</h3>
     <BinnedScatterPlot
       {series}
-      x_axis={{ label: `Reference ${data.label}`, unit: data.unit, range }}
-      y_axis={{ label: `Predicted ${data.label}`, unit: data.unit, range }}
+      x_axis={{ label: `Reference ${axisLabel}`, unit: data.unit, range, grid_style: gridStyle }}
+      y_axis={{ label: `Predicted ${axisLabel}`, unit: data.unit, range, grid_style: gridStyle }}
       density={{ bin_px: 9, color_scale: { type: scale, scheme }, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: range[0], x2: range[1], y2: range[1], color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={parityRenderMode}
@@ -97,8 +101,8 @@
     <h3>Residual</h3>
     <BinnedScatterPlot
       series={residualSeries}
-      x_axis={{ label: `Reference ${data.label}`, unit: data.unit }}
-      y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange }}
+      x_axis={{ label: `Reference ${axisLabel}`, unit: data.unit, grid_style: gridStyle }}
+      y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange, grid_style: gridStyle }}
       density={{ bin_px: 9, color_scale: { type: scale, scheme }, color_bar: null, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: 0, x2: range[1], y2: 0, color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={residualRenderMode}

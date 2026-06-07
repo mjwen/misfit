@@ -32,6 +32,8 @@
     controls?: Snippet
   } = $props()
 
+  // Lighter, thinner gridlines than matterviz's default (gray, width 1).
+  const gridStyle = { stroke: "#c2ccc3", "stroke-width": 0.8, "stroke-dasharray": "3" }
   const labels = $derived(rows.map((row) => String(row[labelKey] ?? "")))
   // Tilt tick labels once there are enough bars that horizontal labels would overlap.
   const tickRotation = $derived(labels.length > 8 ? -45 : 0)
@@ -62,16 +64,16 @@
 
 <article class="bar-panel">
   {#if controls}
-    <div class="bar-title"><h3>{title}</h3><div class="controls">{@render controls()}</div></div>
-  {:else}
+    <div class="bar-title">{#if title}<h3>{title}</h3>{/if}<div class="controls">{@render controls()}</div></div>
+  {:else if title}
     <h3>{title}</h3>
   {/if}
   {#if rows.length}
     <BarPlot
       {series}
       mode="grouped"
-      x_axis={{ label: xLabel ?? title, tick: { label: { rotation: tickRotation } } }}
-      y_axis={{ label: yLabel, unit }}
+      x_axis={{ label: xLabel ?? title, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
+      y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
       on_bar_click={(event) => onselect(event.metadata as Record<string, unknown>)}
       show_legend={series.length > 1}
       style="height: 360px"
