@@ -18,6 +18,13 @@
 </script>
 
 <label>
+  Scale
+  <select bind:value={scale} disabled={logDisabled}>
+    <option value="linear">Linear</option>
+    <option value="log">Log</option>
+  </select>
+</label>
+<label>
   Color
   <select bind:value={scheme}>
     <optgroup label="Sequential">
@@ -26,12 +33,5 @@
     <optgroup label="Diverging">
       {#each divergingSchemes as option}<option value={option.value}>{option.label}</option>{/each}
     </optgroup>
-  </select>
-</label>
-<label>
-  Scale
-  <select bind:value={scale} disabled={logDisabled}>
-    <option value="linear">Linear</option>
-    <option value="log">Log</option>
   </select>
 </label>

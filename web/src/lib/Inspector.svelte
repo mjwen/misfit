@@ -40,11 +40,13 @@
   const vectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
 
   // Explicit per-layer colors so each arrow matches its (same-colored) checkbox label.
+  // vector_uniform_thickness keeps every arrow the same radius (only length encodes
+  // magnitude).
   const sceneProps = $derived.by(() => {
     const vector_configs: Record<string, { visible: boolean; color: string; scale: null }> = {}
     if (showReference && refKey) vector_configs[refKey] = { visible: true, color: REFERENCE_COLOR, scale: null }
     if (showPredicted && predKey) vector_configs[predKey] = { visible: true, color: PREDICTED_COLOR, scale: null }
-    return { vector_configs }
+    return { vector_configs, vector_uniform_thickness: true }
   })
 
   // Selected structure's reference/predicted vectors keyed by atom index (forces.plots

@@ -45,12 +45,13 @@
   )
   const speciesRows = $derived((payload?.species?.rows ?? []) as Record<string, unknown>[])
   let forceBucketCount = $state(8)
-  let forceBarPalette = $state(categoricalPalettes[0].value)
+  let barPalette = $state(categoricalPalettes[0].value)
   const forceBuckets = $derived(
     payload ? forceMagnitudeBuckets(payload, forceBucketCount, subset, species) : [],
   )
-  const forceBarColors = $derived(
-    categoricalPalettes.find((palette) => palette.value === forceBarPalette)?.colors ?? [],
+  // Shared categorical palette applied to every bar chart in the dashboard.
+  const barColors = $derived(
+    categoricalPalettes.find((palette) => palette.value === barPalette)?.colors ?? [],
   )
 
   async function handleFile(event: Event) {
@@ -227,8 +228,8 @@
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Dataset and numerical health</p><h2>Interactive breakdowns</h2></div><p>Use subset groups and minimum-neighbor distance to expose domain and geometry-dependent errors.</p></div>
         <div class="bar-grid">
-          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" maeKey="energy_mae_per_atom" biasKey="force_mae" maeLabel="Energy MAE/atom" biasLabel="Force MAE" onselect={activateSubset} />
-          <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" maeKey="force_mae" biasKey="" maeLabel="Force MAE" onselect={selectDistanceBucket} />
+          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" maeKey="energy_mae_per_atom" biasKey="force_mae" maeLabel="Energy MAE/atom" biasLabel="Force MAE" colors={barColors} onselect={activateSubset} />
+          <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" maeKey="force_mae" biasKey="" maeLabel="Force MAE" colors={barColors} onselect={selectDistanceBucket} />
         </div>
       </section>
     {:else if activeData}
@@ -257,14 +258,14 @@
         {#key activeTab}
           <div class="bar-grid">
             {#if activeTab === "energy"}
-              <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} onselect={(row) => selectBar(row, "Energy bucket")} />
-              <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} onselect={(row) => selectBar(row, "Size bucket")} />
+              <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors} onselect={(row) => selectBar(row, "Energy bucket")} />
+              <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors} onselect={(row) => selectBar(row, "Size bucket")} />
             {:else if activeTab === "forces"}
               <div class="full-span">
-                <DiagnosticBars title="Error by reference-force magnitude" xLabel="Reference-force magnitude" rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" maeKey="mae" biasKey="mag_bias" maeLabel="MAE" biasLabel="Signed bias" yLabel="Force error" unit={payload.units?.force} colors={forceBarColors} onselect={(row) => selectBar(row, "Force bucket")}>
+                <DiagnosticBars title="Error by reference-force magnitude" xLabel="Reference-force magnitude" rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" maeKey="mae" biasKey="mag_bias" maeLabel="MAE" biasLabel="Signed bias" yLabel="Force error" unit={payload.units?.force} colors={barColors} onselect={(row) => selectBar(row, "Force bucket")}>
                   {#snippet controls()}
                     <label>Buckets<select bind:value={forceBucketCount}>{#each [4, 6, 8, 10, 12, 16, 20] as value}<option {value}>{value}</option>{/each}</select></label>
-                    <label>Color<select bind:value={forceBarPalette}>{#each categoricalPalettes as palette}<option value={palette.value}>{palette.label}</option>{/each}</select></label>
+                    <label>Color<select bind:value={barPalette}>{#each categoricalPalettes as palette}<option value={palette.value}>{palette.label}</option>{/each}</select></label>
                   {/snippet}
                 </DiagnosticBars>
               </div>
@@ -272,7 +273,7 @@
                 <SpeciesPeriodicTable rows={speciesRows} unit={payload.units?.force} onselect={(row) => selectBar(row, "Species")} />
               </div>
             {:else}
-              <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" yLabel="Stress error" unit={payload.units?.stress} onselect={(row) => selectBar(row, "Stress component")} />
+              <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" yLabel="Stress error" unit={payload.units?.stress} colors={barColors} onselect={(row) => selectBar(row, "Stress component")} />
             {/if}
           </div>
         {/key}
