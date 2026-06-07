@@ -20,10 +20,58 @@
     onclose: () => void
   } = $props()
   let structureControlsOpen = $state(false)
+  // Atomic vector overlay: which quantity (none/forces; magmom etc. can be added
+  // later) and which of reference/predicted to draw (either, both, or neither).
+  type VectorType = "none" | "forces"
+  let vectorType = $state<VectorType>("none")
+  let showReference = $state(true)
+  let showPredicted = $state(false)
+  const REFERENCE_COLOR = "#1b9e77"
+  const PREDICTED_COLOR = "#d95f02"
+  // matterviz site-property key base per vector quantity (see VECTOR_KEY_PREFIXES).
+  const VECTOR_KEYS: Record<Exclude<VectorType, "none">, string> = { forces: "force" }
+  const refKey = $derived(vectorType === "none" ? "" : `${VECTOR_KEYS[vectorType]}_reference`)
+  const predKey = $derived(vectorType === "none" ? "" : `${VECTOR_KEYS[vectorType]}_predicted`)
+
   const selected = $derived(records[0])
   const raw = $derived(selected ? payload.raw_data?.records?.[selected.structure] : undefined)
   const symbols = new Map(element_data.map((element) => [element.number, element.symbol]))
   const lattice = $derived(createLattice(raw?.cell, raw?.pbc))
+  const vectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
+
+  // Explicit per-layer colors so each arrow matches its (same-colored) checkbox label.
+  const sceneProps = $derived.by(() => {
+    const vector_configs: Record<string, { visible: boolean; color: string; scale: null }> = {}
+    if (showReference && refKey) vector_configs[refKey] = { visible: true, color: REFERENCE_COLOR, scale: null }
+    if (showPredicted && predKey) vector_configs[predKey] = { visible: true, color: PREDICTED_COLOR, scale: null }
+    return { vector_configs }
+  })
+
+  // Selected structure's reference/predicted vectors keyed by atom index (forces.plots
+  // is flattened over all atoms of all structures). Only scanned when an overlay is on,
+  // so large payloads pay nothing while it is off.
+  const vectorByAtom = $derived.by(() => {
+    const map = new Map<number, { ref?: Vec3; pred?: Vec3 }>()
+    if (vectorType === "none" || (!showReference && !showPredicted) || !selected) return map
+    const plots = payload.forces?.plots
+    if (!plots?.ref || !plots.structures || !plots.atoms) return map
+    for (let index = 0; index < plots.structures.length; index++) {
+      if (plots.structures[index] !== selected.structure) continue
+      map.set(plots.atoms[index], { ref: plots.ref[index] as Vec3, pred: plots.pred?.[index] as Vec3 })
+    }
+    return map
+  })
+
+  function vectorProperties(atomIndex: number): Record<string, Vec3> {
+    if (vectorType === "none") return {}
+    const vectors = vectorByAtom.get(atomIndex)
+    if (!vectors) return {}
+    const props: Record<string, Vec3> = {}
+    if (showReference && vectors.ref) props[refKey] = vectors.ref
+    if (showPredicted && vectors.pred) props[predKey] = vectors.pred
+
+    return props
+  }
   const structure: AnyStructure | undefined = $derived(
     raw?.coords &&
       raw.atomic_number &&
@@ -40,7 +88,7 @@
                 xyz: cartesian,
                 abc: lattice ? create_cart_to_frac(lattice.matrix)(cartesian) : [0, 0, 0],
                 label: `${symbol}${index + 1}`,
-                properties: {},
+                properties: vectorProperties(index),
                 species: [{ element: symbol, occu: 1, oxidation_state: 0 }],
               }
             },
@@ -77,6 +125,18 @@
     <button class="icon-button" aria-label="Close inspector" onclick={onclose}>×</button>
   </div>
   {#if structure}
+    {#if vectorsAvailable}
+      <div class="plot-controls">
+        <label>Atomic vector<select bind:value={vectorType}>
+          <option value="none">None</option>
+          <option value="forces">Forces</option>
+        </select></label>
+        {#if vectorType !== "none"}
+          <label style="color:{REFERENCE_COLOR}; accent-color:{REFERENCE_COLOR}"><input type="checkbox" bind:checked={showReference} /> Reference</label>
+          <label style="color:{PREDICTED_COLOR}; accent-color:{PREDICTED_COLOR}"><input type="checkbox" bind:checked={showPredicted} /> Predicted</label>
+        {/if}
+      </div>
+    {/if}
     <div class="structure-viewer">
       <Structure
         {structure}
@@ -84,6 +144,7 @@
         show_controls="hover"
         bind:controls_open={structureControlsOpen}
         show_image_atoms={false}
+        scene_props={sceneProps}
         lattice_props={{ show_cell_vectors: false }}
       />
     </div>
