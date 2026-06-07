@@ -73,7 +73,12 @@ def parse_args() -> argparse.Namespace:
         help="Neighbor cutoff (Angstrom) for the min-distance diagnostic. "
         "Default: read from the prediction metadata sidecar.",
     )
-    p.add_argument("--max-scatter", type=int, default=40000)
+    p.add_argument(
+        "--max-scatter",
+        type=int,
+        default=None,
+        help="Maximum points per matplotlib scatter plot. Default: plot all points.",
+    )
     p.add_argument("--top-outliers", type=int, default=12)
     p.add_argument(
         "--min-species-count",
@@ -328,7 +333,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             )
         )
     energy_ref_buckets = []
-    energy_bucket_masks = []
     for lo, hi, m in quantile_buckets(epa_ref, args.n_buckets):
         metrics = {
             "mae_per_atom": float(e_err[m].abs().mean()),
@@ -341,7 +345,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         energy_ref_buckets.append(
             _bucket(f"[{lo:.4f},{hi:.4f})", lo, hi, int(m.sum()), metrics)
         )
-        energy_bucket_masks.append(m)
 
     energy_order = e_err.abs().argsort(descending=True)[: args.top_outliers]
     energy_outliers = [
@@ -672,11 +675,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "plots": {
                 "ref_per_atom": _jsonify(epa_ref),
                 "pred_per_atom": _jsonify(epa_pred),
-                "error_per_atom": _jsonify(e_err),
-                "bucket_masks": [_jsonify(m) for m in energy_bucket_masks],
                 "structures": list(range(len(df))),
-                "subsets": structure_subsets,
                 "species": structure_species,
+                **({"subsets": structure_subsets} if "subset" in df.columns else {}),
             },
         },
         "forces": {
@@ -689,15 +690,12 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 "pred": _jsonify(f_pred),
                 "ref_magnitude": _jsonify(mag_ref),
                 "pred_magnitude": _jsonify(mag_pred),
-                "component_error_abs": _jsonify(fc_err),
-                "vector_error_magnitude": _jsonify(fa_err),
-                "bucket_masks": [_jsonify(m) for m in force_bucket_masks],
                 "structures": _jsonify(struct),
                 "atoms": _jsonify(atom_index),
                 "atomic_numbers": _jsonify(z),
                 "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
-                "subsets": atom_subsets,
-                "min_distances": _jsonify(mind),
+                **({"subsets": atom_subsets} if "subset" in df.columns else {}),
+                **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
             },
         },
         "species": {
@@ -736,7 +734,7 @@ def main() -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     payload_path = out / "analysis_payload.json"
-    payload_path.write_text(json.dumps(payload, indent=2))
+    payload_path.write_text(json.dumps(payload, separators=(",", ":")))
     print(f"[info] wrote {payload_path}")
 
 

@@ -140,7 +140,11 @@ def _scatter_selection(ref, pred, max_scatter, rng):
     """Flatten parity values and choose a reproducible scatter subset."""
     ref, pred = ref.flatten(), pred.flatten()
     n = ref.numel()
-    sel = slice(None) if n <= max_scatter else rng.choice(n, max_scatter, replace=False)
+    sel = (
+        slice(None)
+        if max_scatter is None or n <= max_scatter
+        else rng.choice(n, max_scatter, replace=False)
+    )
 
     return ref, pred, sel
 
@@ -381,7 +385,7 @@ def main():
         delta=config.get("delta"),
         loss_type=config.get("loss_type_requested", config.get("loss_type", "unknown")),
         r_cut=config.get("r_cut"),
-        max_scatter=config.get("max_scatter", 40000),
+        max_scatter=config.get("max_scatter"),
         top_outliers=config.get("top_outliers", 12),
         min_species_count=config.get("min_species_count", 1),
         energy_unit=units.get("energy", "eV"),
@@ -834,7 +838,7 @@ def main():
             int(z[i]),
             f"{mag_ref[i]:.2f}",
             f"{fa_err[i]:.6f}",
-            f"{mind[i]:.2f}",
+            f"{mind[i]:.2f}" if torch.isfinite(mind[i]) else "n/a",
         ]
         for i in order
     ]

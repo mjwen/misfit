@@ -24,7 +24,6 @@ export interface Finding {
 export type DashboardTab = "overview" | "energy" | "forces" | "stress"
 
 export interface EnergyPlots {
-  error_per_atom: number[]
   pred_per_atom: number[]
   ref_per_atom: number[]
   structures?: number[]
@@ -56,12 +55,15 @@ export interface StressPlots {
 export interface RawRecord {
   coords?: number[][]
   atomic_number?: number[]
+  cell?: number[][]
+  pbc?: boolean[]
   subset?: string
   [key: string]: unknown
 }
 
 export interface AnalysisPayload {
   schema_version: 2
+  config?: Record<string, unknown>
   provenance: {
     atoms_analyzed?: number
     structures_analyzed?: number
@@ -190,7 +192,6 @@ export function createDemoPayload(): AnalysisPayload {
       plots: {
         ref_per_atom: ref,
         pred_per_atom: pred,
-        error_per_atom: error,
         structures,
         subsets,
         species: structures.map((index) => (index % 3 ? ["Si"] : ["O", "Si"])),

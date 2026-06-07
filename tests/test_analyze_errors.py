@@ -25,6 +25,7 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
     payload = build_payload(args)
 
     assert payload["schema_version"] == 2
+    assert payload["config"]["max_scatter"] is None
     assert payload["provenance"]["structures_analyzed"] == 2
     assert payload["provenance"]["atoms_analyzed"] == 4
     assert {
@@ -39,6 +40,15 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
     assert len(payload["forces"]["reference_magnitude_buckets"]) == 2
     assert payload["energy"]["outliers"][0]["structure"] in {0, 1}
     assert payload["raw_data"]["records"]
+    assert {
+        "coords",
+        "atomic_number",
+        "energy",
+        "pred_energy",
+        "forces",
+        "pred_forces",
+        "subset",
+    } <= set(payload["raw_data"]["records"][0])
 
 
 def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_args):
@@ -58,7 +68,7 @@ def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_
     assert len(forces["ref_magnitude"]) == len(forces["atoms"])
     assert len(forces["ref_magnitude"]) == len(forces["atomic_numbers"])
     assert len(forces["ref_magnitude"]) == len(forces["subsets"])
-    assert len(forces["ref_magnitude"]) == len(forces["min_distances"])
+    assert "min_distances" not in forces
     assert forces["symbols"] == ["Si", "Si", "O", "Mg"]
     assert {"severity", "title", "detail", "tab", "target"} <= set(
         payload["findings"][0]

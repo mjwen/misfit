@@ -26,6 +26,7 @@ def test_matplotlib_renderer_consumes_payload(
     )
     payload_path = tmp_path / "analysis_payload.json"
     payload_path.write_text(json.dumps(payload))
+    prediction_json.unlink()
 
     monkeypatch.setattr(
         "sys.argv",

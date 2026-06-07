@@ -238,25 +238,29 @@
           </div>
         </div>
         {#if activeTab === "forces" && payload.forces?.auto_note}<p class="auto-note">{payload.forces.auto_note.replaceAll("**", "")}</p>{/if}
-        <ScatterPair data={activeData} onselect={selectRecords} />
+        {#key `${activeTab}-${forceView}-${subset}-${species}`}
+          <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}`} onselect={selectRecords} />
+        {/key}
       </section>
 
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Error breakdowns</p><h2>Where errors concentrate</h2></div><p>Select a bar to inspect records in that range or species.</p></div>
-        <div class="bar-grid">
-          {#if activeTab === "energy"}
-            <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" onselect={(row) => selectBar(row, "Energy bucket")} />
-            <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" onselect={(row) => selectBar(row, "Size bucket")} />
-          {:else if activeTab === "forces"}
-            <DiagnosticBars title="Reference-force magnitude" rows={payload.forces?.reference_magnitude_buckets ?? []} labelKey="label" maeKey="mae" biasKey="mag_bias" onselect={(row) => selectBar(row, "Force bucket")} />
-            <article class="bar-panel">
-              <div class="bar-title"><h3>Per-species force error</h3><label>Sort<select bind:value={speciesSort}><option value="atomic_number">Atomic number</option><option value="mae">MAE</option><option value="bias">Bias</option></select></label></div>
-              <DiagnosticBars title="Species" rows={speciesRows} labelKey="symbol" maeKey="mae" biasKey="bias" onselect={(row) => selectBar(row, "Species")} />
-            </article>
-          {:else}
-            <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" onselect={(row) => selectBar(row, "Stress component")} />
-          {/if}
-        </div>
+        {#key activeTab}
+          <div class="bar-grid">
+            {#if activeTab === "energy"}
+              <DiagnosticBars title="Reference-energy bucket" rows={payload.energy?.reference_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} onselect={(row) => selectBar(row, "Energy bucket")} />
+              <DiagnosticBars title="Structure-size bucket" rows={payload.energy?.structure_size_buckets ?? []} labelKey="label" maeKey="mae_per_atom" biasKey="bias" yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} onselect={(row) => selectBar(row, "Size bucket")} />
+            {:else if activeTab === "forces"}
+              <DiagnosticBars title="Reference-force magnitude" rows={payload.forces?.reference_magnitude_buckets ?? []} labelKey="label" maeKey="mae" biasKey="mag_bias" yLabel="Force error" unit={payload.units?.force} onselect={(row) => selectBar(row, "Force bucket")} />
+              <article class="bar-panel">
+                <div class="bar-title"><h3>Per-species force error</h3><label>Sort<select bind:value={speciesSort}><option value="atomic_number">Atomic number</option><option value="mae">MAE</option><option value="bias">Bias</option></select></label></div>
+                <DiagnosticBars title="Species" rows={speciesRows} labelKey="symbol" maeKey="mae" biasKey="bias" yLabel="Force error" unit={payload.units?.force} onselect={(row) => selectBar(row, "Species")} />
+              </article>
+            {:else}
+              <DiagnosticBars title="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" maeKey="mae" biasKey="bias" yLabel="Stress error" unit={payload.units?.stress} onselect={(row) => selectBar(row, "Stress component")} />
+            {/if}
+          </div>
+        {/key}
       </section>
 
       <section class="section-card">

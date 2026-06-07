@@ -9,6 +9,8 @@
     biasKey,
     maeLabel = "MAE",
     biasLabel = "Signed bias",
+    yLabel = "Error",
+    unit,
     onselect,
   }: {
     title: string
@@ -18,6 +20,8 @@
     biasKey: string
     maeLabel?: string
     biasLabel?: string
+    yLabel?: string
+    unit?: string
     onselect: (row: Record<string, unknown>) => void
   } = $props()
 
@@ -54,7 +58,7 @@
       {series}
       mode="grouped"
       x_axis={{ label: title }}
-      y_axis={{ label: "Error" }}
+      y_axis={{ label: yLabel, unit }}
       on_bar_click={(event) => onselect(event.metadata as Record<string, unknown>)}
       show_legend={true}
       style="height: 360px"
