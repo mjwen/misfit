@@ -64,6 +64,15 @@ select { border: 1px solid #aab5ae; border-radius: 0.4rem; padding: 0.42rem 0.55
 .plot-panel h3, .bar-panel h3 { margin-bottom: 0.6rem; }
 .bar-title { display: flex; justify-content: space-between; align-items: center; }
 .bar-panel .bar-panel { border: 0; padding: 0; }
+.full-span { grid-column: 1 / -1; }
+.plot-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: flex-end; margin-bottom: 0.75rem; }
+.plot-controls label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+/* matterviz renders axis labels in a fixed-width container that wraps long text; keep them on one line. */
+.interactive-axis-label .static-label { white-space: nowrap; }
+/* group plot-header controls (Buckets, Color, …) so they sit together like the dashboard filters. */
+.controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+/* anchor rotated bar tick labels at their end so they hang below-left of the tick, out of the plot. */
+.bar-panel .tick text[transform] { text-anchor: end; }
 .table-wrap { overflow: auto; border: 1px solid #d7ddd7; border-radius: 0.6rem; }
 table { width: 100%; border-collapse: collapse; background: white; font-size: 0.85rem; }
 th, td { border-bottom: 1px solid #e4e9e4; padding: 0.75rem; text-align: left; }

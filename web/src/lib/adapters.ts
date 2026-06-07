@@ -1,6 +1,6 @@
 import type { AnalysisPayload, DashboardTab } from "./payload"
 
-export type ForceView = "Magnitude" | "Pooled components" | "Fx" | "Fy" | "Fz"
+export type ForceView = "Magnitude" | "All components" | "X component" | "Y component" | "Z component"
 
 export interface PointMeta {
   [key: string]: unknown
@@ -75,7 +75,8 @@ function forceData(
 ): PlotData {
   const plots = payload.forces?.plots
   if (!plots) return { label: "Force", unit: payload.units?.force, points: [] }
-  const components = view === "Pooled components" ? [0, 1, 2] : view === "Magnitude" ? [-1] : [["Fx", "Fy", "Fz"].indexOf(view)]
+  const axisViews = ["X component", "Y component", "Z component"]
+  const components = view === "All components" ? [0, 1, 2] : view === "Magnitude" ? [-1] : [axisViews.indexOf(view)]
   const points = plots.ref.flatMap((referenceRow, index) =>
     components.map((component) => {
       const reference = component < 0 ? plots.ref_magnitude[index] : referenceRow[component]
@@ -96,7 +97,12 @@ function forceData(
   )
 
   return {
-    label: view === "Magnitude" ? "Force-vector magnitude" : `Force ${view}`,
+    label:
+      view === "Magnitude"
+        ? "Force-vector magnitude"
+        : view === "All components"
+          ? "Force components"
+          : `Force ${view[0]}`,
     unit: payload.units?.force,
     points: points.filter((point) => (!subset || point.subset === subset) && (!species || point.species === species)),
   }
@@ -128,6 +134,45 @@ function stressData(payload: AnalysisPayload, subset: string, species: string): 
       .filter((point) => (!subset || point.subset === subset) && (!species || structureHasSpecies(payload, point.structure, species)))
       .map(({ speciesList: _, ...point }) => point),
   }
+}
+
+export interface BucketRow {
+  label: string
+  lo: number
+  hi: number
+  count: number
+  metrics: { mae: number; mag_bias: number }
+}
+
+// Recompute reference-force-magnitude buckets client-side so the bucket count is
+// adjustable in the UI. Honors the active subset/species filters for consistency
+// with the records the bars select into.
+export function forceMagnitudeBuckets(
+  payload: AnalysisPayload,
+  count: number,
+  subset: string,
+  species: string,
+): BucketRow[] {
+  const points = forceData(payload, "Magnitude", subset, species).points
+  if (!points.length || count < 1) return []
+  const references = points.map((point) => point.reference)
+  const min = Math.min(...references)
+  const max = Math.max(...references)
+  const span = max - min || 1
+
+  return Array.from({ length: count }, (_, bucket) => {
+    const lo = min + (span * bucket) / count
+    const hi = min + (span * (bucket + 1)) / count
+    const last = bucket === count - 1
+    const selected = points.filter(
+      (point) => point.reference >= lo && (last ? point.reference <= hi : point.reference < hi),
+    )
+    const n = selected.length
+    const mae = n ? selected.reduce((sum, point) => sum + Math.abs(point.residual), 0) / n : 0
+    const mag_bias = n ? selected.reduce((sum, point) => sum + point.residual, 0) / n : 0
+
+    return { label: `[${lo.toFixed(2)}, ${hi.toFixed(2)})`, lo, hi, count: n, metrics: { mae, mag_bias } }
+  })
 }
 
 function structureHasSpecies(payload: AnalysisPayload, structure: number, species: string): boolean {

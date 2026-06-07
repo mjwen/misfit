@@ -1,18 +1,25 @@
 <script lang="ts">
   import { BinnedScatterPlot } from "matterviz/plot"
   import type { PointMeta, PlotData } from "./adapters"
+  import ColorBarControls from "./ColorBarControls.svelte"
+  import { type ColorScale } from "./colorSchemes"
+  import type { Snippet } from "svelte"
 
   let {
     data,
     plotKey,
     onselect,
+    controls,
   }: {
     data: PlotData
     plotKey: string
     onselect: (title: string, records: PointMeta[]) => void
+    controls?: Snippet
   } = $props()
   let parityRenderMode: "density" | "points" = $state("density")
   let residualRenderMode: "density" | "points" = $state("density")
+  let scheme = $state("interpolateMagma")
+  let scale = $state<ColorScale>("log")
 
   const series = $derived([
     {
@@ -66,6 +73,10 @@
   }
 </script>
 
+<div class="plot-controls">
+  {@render controls?.()}
+  <ColorBarControls bind:scheme bind:scale />
+</div>
 <div class="plot-pair">
   <article class="plot-panel">
     <h3>Parity</h3>
@@ -73,7 +84,7 @@
       {series}
       x_axis={{ label: `Reference ${data.label}`, unit: data.unit, range }}
       y_axis={{ label: `Predicted ${data.label}`, unit: data.unit, range }}
-      density={{ bin_px: 9, color_scale: { type: "log", scheme: "interpolateMagma" }, auto_point_mode: false, bin_click: "zoom" }}
+      density={{ bin_px: 9, color_scale: { type: scale, scheme }, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: range[0], x2: range[1], y2: range[1], color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={parityRenderMode}
       on_point_click={selectPoint}
@@ -88,7 +99,7 @@
       series={residualSeries}
       x_axis={{ label: `Reference ${data.label}`, unit: data.unit }}
       y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange }}
-      density={{ bin_px: 9, color_scale: { type: "log", scheme: "interpolateMagma" }, color_bar: null, auto_point_mode: false, bin_click: "zoom" }}
+      density={{ bin_px: 9, color_scale: { type: scale, scheme }, color_bar: null, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: 0, x2: range[1], y2: 0, color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={residualRenderMode}
       on_point_click={selectPoint}
