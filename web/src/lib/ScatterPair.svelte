@@ -3,6 +3,7 @@
   import type { PointMeta, PlotData } from "./adapters"
   import ColorBarControls from "./ColorBarControls.svelte"
   import { type ColorScale } from "./colorSchemes"
+  import { minMax } from "./stats"
   import type { Snippet } from "svelte"
 
   let {
@@ -65,8 +66,7 @@
 
   function extent(values: number[]): [number, number] {
     if (!values.length) return [0, 1]
-    const min = Math.min(...values)
-    const max = Math.max(...values)
+    const [min, max] = minMax(values)
     const padding = Math.max((max - min) * 0.06, Math.abs(max) * 0.005, 1e-6)
 
     return [min - padding, max + padding]

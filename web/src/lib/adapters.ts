@@ -1,4 +1,5 @@
 import type { AnalysisPayload, DashboardTab } from "./payload"
+import { minMax } from "./stats"
 
 export type ForceView = "Magnitude" | "All components" | "X component" | "Y component" | "Z component"
 
@@ -156,8 +157,7 @@ export function forceMagnitudeBuckets(
   const points = forceData(payload, "Magnitude", subset, species).points
   if (!points.length || count < 1) return []
   const references = points.map((point) => point.reference)
-  const min = Math.min(...references)
-  const max = Math.max(...references)
+  const [min, max] = minMax(references)
   const span = max - min || 1
 
   return Array.from({ length: count }, (_, bucket) => {

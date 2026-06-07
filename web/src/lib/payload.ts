@@ -1,3 +1,5 @@
+import { minMax } from "./stats"
+
 export interface Metric {
   name: string
   unit?: string | null
@@ -322,8 +324,7 @@ export function createDemoPayload(): AnalysisPayload {
 }
 
 function makeBuckets(values: number[], errors: number[], maeKey: string, biasKey: string): Bucket[] {
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  const [min, max] = minMax(values)
 
   return Array.from({ length: 6 }, (_, bucket) => {
     const lo = min + ((max - min) * bucket) / 6
