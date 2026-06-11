@@ -21,13 +21,9 @@ import math
 from pathlib import Path
 from typing import Any
 
-# Index by atomic number; index 0 is a placeholder so SYMBOLS[Z] gives the element.
-CHEMICAL_SYMBOLS = (
-    "X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni "
-    "Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe "
-    "Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg "
-    "Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr"
-).split()
+# ASE's chemical_symbols table (index = atomic number, [0] = "X"), loaded lazily by
+# symbol_of so importing this module stays free of the scientific stack.
+_CHEMICAL_SYMBOLS: tuple[str, ...] = ()
 
 
 METRIC_GUIDE = [
@@ -102,8 +98,18 @@ def parse_args() -> argparse.Namespace:
 
 
 def symbol_of(z: int) -> str:
-    """Chemical symbol for atomic number ``z`` (falls back to ``str(z)``)."""
-    return CHEMICAL_SYMBOLS[z] if 0 < z < len(CHEMICAL_SYMBOLS) else str(z)
+    """Chemical symbol for atomic number ``z`` (falls back to ``str(z)``).
+
+    Backed by ASE's ``chemical_symbols`` table, imported lazily and cached on first
+    use so the module imports cheaply (e.g. for ``--help``).
+    """
+    global _CHEMICAL_SYMBOLS
+    if not _CHEMICAL_SYMBOLS:
+        from ase.data import chemical_symbols
+
+        _CHEMICAL_SYMBOLS = tuple(chemical_symbols)
+
+    return _CHEMICAL_SYMBOLS[z] if 0 < z < len(_CHEMICAL_SYMBOLS) else str(z)
 
 
 def quantile_buckets(values, n_buckets: int):

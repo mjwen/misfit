@@ -9,6 +9,7 @@ description = "Misfit: visual diagnosis of model prediction errors."
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
+    "ase",
     "matplotlib",
     "numpy",
     "pandas",
