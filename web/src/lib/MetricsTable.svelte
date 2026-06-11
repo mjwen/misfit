@@ -1,8 +1,15 @@
 <script lang="ts" module>
   // A tooltip definition: a prose sentence plus an optional LaTeX formula
-  // (rendered with KaTeX) that states the metric precisely, and an optional
-  // smaller LaTeX legend defining the symbols used in the formula.
-  export type MetricDef = { text: string; tex?: string; legend?: string }
+  // (rendered with KaTeX) that states the metric precisely, an optional smaller
+  // LaTeX legend defining the symbols used in the formula, an optional LaTeX form
+  // of the row label itself (e.g. F_x), and an optional inline SVG diagram.
+  export type MetricDef = {
+    text: string
+    tex?: string
+    legend?: string
+    labelTex?: string
+    diagram?: string
+  }
 </script>
 
 <script lang="ts">
@@ -26,6 +33,8 @@
 
   const renderTex = (tex: string) =>
     katex.renderToString(tex, { displayMode: true, throwOnError: false })
+  const renderInline = (tex: string) =>
+    katex.renderToString(tex, { displayMode: false, throwOnError: false })
 
   // Definitions for the three columns, shown on hover of the info icon. Each column
   // aggregates the predicted vs reference values (yᵢ, ŷᵢ) of the row quantity over N
@@ -58,6 +67,7 @@
       <span class="tip-text">{def.text}</span>
       {#if def.tex}<span class="formula">{@html renderTex(def.tex)}</span>{/if}
       {#if def.legend}<span class="legend">{@html renderTex(def.legend)}</span>{/if}
+      {#if def.diagram}<span class="diagram">{@html def.diagram}</span>{/if}
     </span>
   </button>
 {/snippet}
@@ -78,7 +88,7 @@
           <tr>
             <th scope="row">
               <span class="head left">
-                {row.label}
+                {#if rowDefs[row.label]?.labelTex}<span class="label-tex">{@html renderInline(rowDefs[row.label]!.labelTex!)}</span>{:else}{row.label}{/if}
                 {#if rowDefs[row.label]}{@render info(rowDefs[row.label])}{/if}
               </span>
             </th>
@@ -264,5 +274,21 @@
   }
   .legend :global(.katex-display) {
     margin: 0;
+  }
+  /* LaTeX form of a row label (e.g. F_x), inheriting the bold label color */
+  .label-tex :global(.katex) {
+    font-size: 1em;
+  }
+  /* schematic diagram under the legend, sized to the tooltip width */
+  .diagram {
+    display: block;
+    margin-top: 0.6rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid rgba(242, 245, 239, 0.18);
+  }
+  .diagram :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
   }
 </style>

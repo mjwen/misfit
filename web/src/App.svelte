@@ -102,6 +102,34 @@
   //    measures whose ideal value is ŷ = 0, so yᵢ − ŷᵢ = yᵢ in the column formulas.
   // e is the force-error vector and F̂_ref the unit reference force, reused across rows.
   const FORCE_ERR_LEGEND = String.raw`\mathbf{e} = \mathbf{F}_{\text{pred}} - \mathbf{F}_{\text{ref}}, \quad \hat{\mathbf{F}}_{\text{ref}} = \mathbf{F}_{\text{ref}} / \lVert \mathbf{F}_{\text{ref}} \rVert`
+  // Schematic of the force-error decomposition relative to the reference-force
+  // direction, shared by the Parallel/Perpendicular/Angle tooltips: the error vector e
+  // splits into a parallel (e∥) and perpendicular (e⊥) part, and θ is the angle between
+  // the predicted and reference force vectors.
+  const FORCE_DECOMP_SVG = `<svg viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg" font-family="inherit">
+    <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <!-- F_ref / F_pred / e are arrows (open chevron heads drawn as polylines so they
+           render in every tooltip — shared SVG markers collide on a duplicated id). -->
+      <line x1="30" y1="118" x2="180" y2="118" stroke="#6cc9a8" stroke-width="2"/>
+      <polyline points="171.7,114.6 180,118 171.7,121.4" stroke="#6cc9a8" stroke-width="1.6"/>
+      <line x1="30" y1="118" x2="205" y2="48" stroke="#f0a868" stroke-width="2"/>
+      <polyline points="196.0,48.0 205,48 198.5,54.2" stroke="#f0a868" stroke-width="1.6"/>
+      <line x1="180" y1="118" x2="205" y2="48" stroke="#7fb0e0" stroke-width="1.6" stroke-dasharray="4 3"/>
+      <polyline points="199.0,54.7 205,48 205.4,57.0" stroke="#7fb0e0" stroke-width="1.6"/>
+      <!-- parallel / perpendicular components: plain colored lines, no heads -->
+      <line x1="180" y1="118" x2="205" y2="118" stroke="#e88a9a" stroke-width="1.8"/>
+      <line x1="205" y1="118" x2="205" y2="48" stroke="#b89ae0" stroke-width="1.8"/>
+      <path d="M62,118 A32,32 0 0,0 59.7,106.1" stroke="#c4cec8" stroke-width="1"/>
+    </g>
+    <g font-size="11" font-style="italic">
+      <text x="92" y="135" fill="#6cc9a8">F<tspan font-size="8" dy="2" font-style="normal">ref</tspan></text>
+      <text x="118" y="58" fill="#f0a868">F<tspan font-size="8" dy="2" font-style="normal">pred</tspan></text>
+      <text x="197" y="86" fill="#7fb0e0">e</text>
+      <text x="182" y="135" fill="#e88a9a">e<tspan font-size="8" dy="2" font-style="normal">∥</tspan></text>
+      <text x="210" y="88" fill="#b89ae0">e<tspan font-size="8" dy="2" font-style="normal">⊥</tspan></text>
+      <text x="67" y="112" fill="#c4cec8" font-style="normal">θ</text>
+    </g>
+  </svg>`
   const FORCE_ROW_DEFS: Record<string, MetricDef> = {
     Magnitude: {
       text: "Quantity compared: the force magnitude.",
@@ -111,22 +139,25 @@
       text: "Quantity compared: a Cartesian force component, pooled over x, y, z of every atom.",
       tex: String.raw`y = F_\alpha, \quad \alpha \in \{x, y, z\}`,
     },
-    Fx: { text: "Quantity compared: the x-component of the force.", tex: String.raw`y = F_x` },
-    Fy: { text: "Quantity compared: the y-component of the force.", tex: String.raw`y = F_y` },
-    Fz: { text: "Quantity compared: the z-component of the force.", tex: String.raw`y = F_z` },
+    Fx: { text: "Quantity compared: the x-component of the force.", tex: String.raw`y = F_x`, labelTex: String.raw`F_x` },
+    Fy: { text: "Quantity compared: the y-component of the force.", tex: String.raw`y = F_y`, labelTex: String.raw`F_y` },
+    Fz: { text: "Quantity compared: the z-component of the force.", tex: String.raw`y = F_z`, labelTex: String.raw`F_z` },
     Parallel: {
       text: "Signed force-error component along the reference-force direction; its ideal value is ŷ = 0.",
       tex: String.raw`y = \mathbf{e} \cdot \hat{\mathbf{F}}_{\text{ref}}`,
       legend: FORCE_ERR_LEGEND,
+      diagram: FORCE_DECOMP_SVG,
     },
     Perpendicular: {
       text: "Magnitude of the force-error component perpendicular to the reference-force direction; ideal value ŷ = 0. Always ≥ 0, so the MAE/RMSE columns are its mean and root-mean-square and there is no MBE.",
       tex: String.raw`y = \bigl\lVert \mathbf{e} - (\mathbf{e} \cdot \hat{\mathbf{F}}_{\text{ref}})\,\hat{\mathbf{F}}_{\text{ref}} \bigr\rVert`,
       legend: FORCE_ERR_LEGEND,
+      diagram: FORCE_DECOMP_SVG,
     },
     Angle: {
       text: "Angle between the predicted and reference force vectors; ideal value ŷ = 0. Computed only where |F_ref| > 0.1 to avoid noise from near-zero forces. Always ≥ 0, so the MAE/RMSE columns are its mean and root-mean-square and there is no MBE.",
       tex: String.raw`y = \arccos\!\left( \frac{\mathbf{F}_{\text{pred}} \cdot \mathbf{F}_{\text{ref}}}{\lVert \mathbf{F}_{\text{pred}} \rVert \, \lVert \mathbf{F}_{\text{ref}} \rVert} \right)`,
+      diagram: FORCE_DECOMP_SVG,
     },
   }
   const STRESS_ROW_DEFS: Record<string, MetricDef> = {
@@ -319,7 +350,14 @@
         </div>
       </section>
     {:else if activeData}
-      <MetricsTable rows={tabMetrics} unit={tabMetricsUnit} firstHeader={tabMetricsHeader} rowDefs={tabMetricsDefs} />
+      {#if tabMetrics.length}
+        <section class="section-card">
+          <div class="section-heading">
+            <div><p class="eyebrow">{activeTab} metrics</p><h2>Metrics summary</h2></div>
+          </div>
+          <MetricsTable rows={tabMetrics} unit={tabMetricsUnit} firstHeader={tabMetricsHeader} rowDefs={tabMetricsDefs} />
+        </section>
+      {/if}
       <section class="section-card">
         <div class="section-heading">
           <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{activeData.label}</h2></div>
