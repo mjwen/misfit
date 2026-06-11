@@ -38,14 +38,12 @@ def prediction_json(tmp_path):
 
 
 @pytest.fixture
-def analyze_args(monkeypatch):
-    """Parse analyze_errors CLI args from an argv list."""
+def analyze_args():
+    """Build an AnalyzeConfig for build_payload (``pred`` required; others defaulted)."""
 
-    def _parse(argv):
-        from misfit.analyze_errors import parse_args
+    def _make(**overrides):
+        from misfit.analyze_errors import AnalyzeConfig
 
-        monkeypatch.setattr("sys.argv", ["analyze_errors.py", *argv])
+        return AnalyzeConfig(**overrides)
 
-        return parse_args()
-
-    return _parse
+    return _make

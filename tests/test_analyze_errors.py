@@ -10,16 +10,9 @@ from misfit.analyze_errors import build_payload
 def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze_args):
     """Payload generation writes the analysis boundary future renderers consume."""
     args = analyze_args(
-        [
-            "--pred",
-            prediction_json.as_posix(),
-            "--out-dir",
-            tmp_path.as_posix(),
-            "--n-buckets",
-            "2",
-            "--top-outliers",
-            "1",
-        ]
+        pred=prediction_json.as_posix(),
+        out_dir=tmp_path.as_posix(),
+        top_outliers=1,
     )
 
     payload = build_payload(args)
@@ -55,9 +48,7 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
 
 def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_args):
     """Plot points carry the identifiers needed for linked dashboard selections."""
-    args = analyze_args(
-        ["--pred", prediction_json.as_posix(), "--out-dir", str(tmp_path)]
-    )
+    args = analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
 
     payload = build_payload(args)
     energy = payload["energy"]["plots"]
@@ -96,9 +87,7 @@ def test_schema_v2_stress_summaries_and_identifiers(
         [1.8, 0.1, 0.4, 0.3, 4.2, 0.5, 0.5, 0.6, 5.8],
     ]
     frame.to_json(prediction_json)
-    args = analyze_args(
-        ["--pred", prediction_json.as_posix(), "--out-dir", str(tmp_path)]
-    )
+    args = analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
 
     payload = build_payload(args)
     stress = payload["stress"]

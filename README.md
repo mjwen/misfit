@@ -13,9 +13,10 @@ from. It provides:
 ## Quick start
 
 ```shell
-misfit-predict --checkpoint checkpoint.ckpt --test-json test.json
-misfit-analyze --pred error_analysis_results/predictions.json
-misfit-plot --payload error_analysis_results/analysis_payload.json
+# Generate predictions.json with your own model (see misfit/get_predictions.py
+# for a model-specific example), then:
+misfit analyze --pred error_analysis_results/predictions.json
+misfit plot --payload error_analysis_results/analysis_payload.json
 ```
 
 See the [installation guide](docs/user/install.md) and

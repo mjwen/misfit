@@ -8,16 +8,16 @@ this payload instead of recomputing from ``predictions.json``.
 
 Example::
 
-    python src/misfit/analyze_errors.py \
+    misfit analyze \
         --pred error_analysis_results/predictions.json \
         --out-dir error_analysis_results
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -37,64 +37,41 @@ METRIC_GUIDE = [
 
 STRESS_COMPONENTS = ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"]
 
+# Bucket count for the server-side diagnostics that ship in the payload (the worst-range
+# findings and the overview min-neighbor-distance bar). The configurable bucket count is
+# a rendering choice and lives with the consumer: the web dashboard buckets client-side,
+# and the matplotlib renderer takes its own --n-buckets option.
+DIAGNOSTIC_BUCKETS = 10
 
-def parse_args() -> argparse.Namespace:
-    """Parse command-line arguments."""
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    p.add_argument(
-        "--pred",
-        required=True,
-        help="predictions.json from get_predictions.py (dataset schema + pred_* columns)",
-    )
-    p.add_argument("--out-dir", default="error_analysis_results")
-    p.add_argument("--n-buckets", type=int, default=10, help="Quantile buckets.")
-    p.add_argument(
-        "--delta",
-        type=float,
-        default=None,
-        help="Override the Huber transition for saturation diagnostics.",
-    )
-    p.add_argument(
-        "--loss-type",
-        choices=["auto", "huber", "mae", "mse", "unknown"],
-        default="auto",
-        help="Training loss type. Default: read the prediction metadata sidecar.",
-    )
-    p.add_argument(
-        "--r-cut",
-        type=float,
-        default=None,
-        help="Neighbor cutoff (Angstrom) for the min-distance diagnostic. "
-        "Default: read from the prediction metadata sidecar.",
-    )
-    p.add_argument(
-        "--max-scatter",
-        type=int,
-        default=None,
-        help="Maximum points per matplotlib scatter plot. Default: plot all points.",
-    )
-    p.add_argument("--top-outliers", type=int, default=12)
-    p.add_argument(
-        "--min-species-count",
-        type=int,
-        default=1,
-        help="Min atoms of an element to include it in the per-species force table/plot "
-        "(default 1 = include every element present).",
-    )
-    p.add_argument(
-        "--energy-unit",
-        default="eV",
-        help="Dataset energy-unit label for reports and plots; values are not converted.",
-    )
-    p.add_argument(
-        "--length-unit",
-        default="Å",
-        help="Dataset length-unit label for reports and plots; values are not converted.",
-    )
 
-    return p.parse_args()
+@dataclass
+class AnalyzeConfig:
+    """Inputs for :func:`build_payload`, mirroring the ``misfit analyze`` CLI options.
+
+    Args:
+        pred: Path to ``predictions.json`` (dataset schema + ``pred_*`` columns).
+        out_dir: Directory the CLI writes ``analysis_payload.json`` into.
+        delta: Override the Huber transition for saturation diagnostics.
+        loss_type: Training loss type; ``"auto"`` reads the prediction metadata sidecar.
+        r_cut: Neighbor cutoff (length units) for the min-distance diagnostic; ``None``
+            reads the sidecar.
+        max_scatter: Maximum points per matplotlib scatter plot (renderer hint).
+        top_outliers: Number of largest-residual records to list.
+        min_species_count: Minimum atoms of an element to include it in per-species rows.
+        energy_unit: Energy-unit label for reports/plots; values are not converted.
+        length_unit: Length-unit label for reports/plots; values are not converted.
+    """
+
+    pred: str
+    out_dir: str = "error_analysis_results"
+    delta: float | None = None
+    loss_type: str = "auto"
+    r_cut: float | None = None
+    max_scatter: int | None = None
+    top_outliers: int = 12
+    min_species_count: int = 1
+    energy_unit: str = "eV"
+    length_unit: str = "Å"
 
 
 def symbol_of(z: int) -> str:
@@ -256,7 +233,7 @@ def _stress9(x):
     return a if a.size == 9 else np.full(9, np.nan)
 
 
-def build_payload(args: argparse.Namespace) -> dict[str, Any]:
+def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     """Build an analysis payload from a prediction dump."""
     import numpy as np
     import pandas as pd
@@ -372,7 +349,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
 
     # The breakdown buckets are computed client-side in the dashboard; here we only need
     # the smallest- and largest-|F_ref| bucket means for the magnitude-bias auto-note.
-    bucket_masks = [m for _, _, m in quantile_buckets(mag_ref, args.n_buckets)]
+    bucket_masks = [m for _, _, m in quantile_buckets(mag_ref, DIAGNOSTIC_BUCKETS)]
     b0 = float(mag_diff[bucket_masks[0]].mean()) if bucket_masks else 0.0
     b1 = float(mag_diff[bucket_masks[-1]].mean()) if bucket_masks else 0.0
     note = (
@@ -481,7 +458,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     fm = torch.isfinite(mind)
     numerical_buckets = []
     if int(fm.sum()) > 0:
-        for lo, hi, m in quantile_buckets(mind[fm], args.n_buckets):
+        for lo, hi, m in quantile_buckets(mind[fm], DIAGNOSTIC_BUCKETS):
             numerical_buckets.append(
                 _bucket(
                     f"[{lo:.2f},{hi:.2f})",
@@ -533,7 +510,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         )
     energy_bucket_mae = [
         (f"[{lo:.4f},{hi:.4f})", _mae(e_err[m]))
-        for lo, hi, m in quantile_buckets(epa_ref, args.n_buckets)
+        for lo, hi, m in quantile_buckets(epa_ref, DIAGNOSTIC_BUCKETS)
     ]
     if energy_bucket_mae:
         label, worst = max(energy_bucket_mae, key=lambda item: item[1])
@@ -570,7 +547,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "atoms_analyzed": int(len(z)),
         },
         "config": {
-            "n_buckets": args.n_buckets,
             "delta": args.delta,
             "loss_type_requested": args.loss_type,
             "loss_type": loss_type,
@@ -646,28 +622,3 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     }
 
     return _jsonify(payload)
-
-
-def main() -> None:
-    """Write ``analysis_payload.json`` from a prediction dump."""
-    args = parse_args()
-    if args.r_cut is None:
-        pred_path = Path(args.pred)
-        meta_path = pred_path.with_name(f"{pred_path.stem}_meta.json")
-        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-        if meta.get("r_cut") is None:
-            print(
-                "[warn] no r_cut (pass --r-cut or regenerate predictions); "
-                "skipping min-neighbor-distance diagnostic."
-            )
-
-    payload = build_payload(args)
-    out = Path(args.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    payload_path = out / "analysis_payload.json"
-    payload_path.write_text(json.dumps(payload, separators=(",", ":")))
-    print(f"[info] wrote {payload_path}")
-
-
-if __name__ == "__main__":
-    main()

@@ -10,6 +10,7 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     "ase",
+    "click",
     "matplotlib",
     "numpy",
     "pandas",
@@ -21,9 +22,7 @@ test = ["pytest"]
 doc = ["jupyter-book","ipython"]
 
 [project.scripts]
-misfit-analyze = "misfit.analyze_errors:main"
-misfit-plot = "misfit.plot_matplotlib:main"
-misfit-predict = "misfit.get_predictions:main"
+misfit = "misfit.cli:cli"
 
 [tool.versioningit.vcs]
 method = "git"

@@ -6,53 +6,22 @@ previous Markdown/PDF output for compatibility.
 
 Example::
 
-    python src/misfit/plot_matplotlib.py \
+    misfit plot \
         --payload error_analysis_results/analysis_payload.json \
         --out-dir error_analysis_results
 """
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
-
-def parse_args():
-    """Parse command-line arguments."""
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    p.add_argument(
-        "--payload",
-        default="error_analysis_results/analysis_payload.json",
-        help="analysis_payload.json written by analyze_errors.py",
-    )
-    p.add_argument(
-        "--out-dir",
-        default=None,
-        help="Output directory for report.md and figures/. Defaults to payload parent.",
-    )
-
-    return p.parse_args()
+from .analyze_errors import symbol_of
 
 
 # --------------------------------------------------------------------------------------
 # pure helpers (no carnet)
 # --------------------------------------------------------------------------------------
-# Index by atomic number; index 0 is a placeholder so SYMBOLS[Z] gives the element.
-CHEMICAL_SYMBOLS = (
-    "X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni "
-    "Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe "
-    "Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg "
-    "Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr"
-).split()
-
-
-def symbol_of(z):
-    """Chemical symbol for atomic number ``z`` (falls back to ``str(z)``)."""
-    return CHEMICAL_SYMBOLS[z] if 0 < z < len(CHEMICAL_SYMBOLS) else str(z)
-
-
 def species_force_bar(species_rows, force_unit, path, order_note=""):
     """Horizontal bar chart of per-species force bias and per-component MAE.
 
@@ -357,10 +326,19 @@ def min_neighbor_distance(coords, cell, pbc, r_cut):
 
 
 # --------------------------------------------------------------------------------------
-def main():
-    """Build the report and figures from an analysis payload."""
-    cli_args = parse_args()
+def render_report(
+    payload_file: str = "error_analysis_results/analysis_payload.json",
+    out_dir: str | None = None,
+    n_buckets: int = 10,
+) -> None:
+    """Build ``report.md`` and ``figures/`` from an analysis payload.
 
+    Args:
+        payload_file: Path to ``analysis_payload.json`` written by ``misfit analyze``.
+        out_dir: Output directory; defaults to the payload file's parent.
+        n_buckets: Number of quantile buckets for the breakdown figures. This is a
+            rendering choice, so it lives here rather than in the analysis payload.
+    """
     import json
 
     import matplotlib
@@ -370,7 +348,7 @@ def main():
 
     matplotlib.use("Agg")
 
-    payload_path = Path(cli_args.payload)
+    payload_path = Path(payload_file)
     payload = json.loads(payload_path.read_text())
     config = payload.get("config", {})
     units = payload.get("units", {})
@@ -378,10 +356,10 @@ def main():
     meta = raw_data.get("meta", {})
     df = pd.DataFrame(raw_data["records"])
 
-    args = argparse.Namespace(
+    args = SimpleNamespace(
         pred=payload.get("provenance", {}).get("predictions", ""),
-        out_dir=cli_args.out_dir or payload_path.parent,
-        n_buckets=config.get("n_buckets", 10),
+        out_dir=out_dir or payload_path.parent,
+        n_buckets=n_buckets,
         delta=config.get("delta"),
         loss_type=config.get("loss_type_requested", config.get("loss_type", "unknown")),
         r_cut=config.get("r_cut"),
@@ -1051,7 +1029,3 @@ def main():
     print(
         f"[info] wrote {out / 'report.md'} and {len(list(figs.glob('*.pdf')))} PDF figures"
     )
-
-
-if __name__ == "__main__":
-    main()

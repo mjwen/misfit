@@ -24,20 +24,20 @@ residual density plots to breakdown bars, outlier tables, and a structure inspec
 
 ## Generate predictions
 
-Run the prediction command where `carnet` and the model checkpoint are available:
+Prediction is model-specific and lives outside the analysis tooling: produce a
+`predictions.json` with the dataset schema plus `pred_energy`/`pred_forces`
+(optionally `pred_stress`) columns however your model is run. `misfit/get_predictions.py`
+is a worked example for a `carnet` checkpoint and can be run directly:
 
 ```shell
-misfit-predict \
+python -m misfit.get_predictions \
   --checkpoint /path/to/checkpoint.ckpt \
   --test-json /path/to/test.json \
   --n-sample 2000 \
   --device cpu
 ```
 
-A few thousand structures are generally sufficient for stable statistics. By default,
-the command stops with an error if the test set contains chemical elements the model
-was not trained on. Add `--skip-unsupported-species` to drop those structures and
-continue.
+A few thousand structures are generally sufficient for stable statistics.
 
 ## Build the analysis payload
 
@@ -45,7 +45,7 @@ Convert the saved predictions into a backend-neutral payload. This step runs qui
 and does not require loading the trained model:
 
 ```shell
-misfit-analyze --pred error_analysis_results/predictions.json
+misfit analyze --pred error_analysis_results/predictions.json
 ```
 
 This writes `error_analysis_results/analysis_payload.json`.
@@ -74,7 +74,7 @@ The dashboard requires payload schema version 2.
 Render the payload as a Markdown report and PDF figures:
 
 ```shell
-misfit-plot --payload error_analysis_results/analysis_payload.json
+misfit plot --payload error_analysis_results/analysis_payload.json
 ```
 
 Open `error_analysis_results/report.md` to inspect the results. The report defines the
@@ -88,7 +88,7 @@ code.
 | `--n-sample` | Prediction | Number of structures to evaluate. |
 | `--device` | Prediction | Model evaluation device, such as `cpu` or `cuda`. |
 | `--skip-unsupported-species` | Prediction | Drop out-of-domain structures instead of stopping. |
-| `--n-buckets` | Analysis | Granularity of breakdown tables and plots. |
+| `--n-buckets` | Plot | Granularity of the matplotlib breakdown figures. |
 | `--top-outliers` | Analysis | Number of worst cases to include. |
 | `--energy-unit` / `--length-unit` | Analysis | Axis and label units; values are not converted. |
 
