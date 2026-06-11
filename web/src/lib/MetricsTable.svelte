@@ -1,4 +1,12 @@
+<script lang="ts" module>
+  // A tooltip definition: a prose sentence plus an optional LaTeX formula
+  // (rendered with KaTeX) that states the metric precisely, and an optional
+  // smaller LaTeX legend defining the symbols used in the formula.
+  export type MetricDef = { text: string; tex?: string; legend?: string }
+</script>
+
 <script lang="ts">
+  import katex from "katex"
   import { formatMetric } from "./payload"
   import type { MetricRow } from "./adapters"
 
@@ -6,25 +14,74 @@
     rows,
     unit,
     firstHeader = "",
+    rowDefs = {},
   }: {
     rows: MetricRow[]
     unit?: string
     firstHeader?: string
+    rowDefs?: Record<string, MetricDef>
   } = $props()
 
   const unitOf = (row: MetricRow) => row.unit ?? unit ?? ""
+
+  const renderTex = (tex: string) =>
+    katex.renderToString(tex, { displayMode: true, throwOnError: false })
+
+  // Definitions for the three columns, shown on hover of the info icon. Each column
+  // aggregates the predicted vs reference values (yᵢ, ŷᵢ) of the row quantity over N
+  // samples. The quantity is defined per row (via the rowDefs prop), since it is
+  // context-dependent (a force magnitude vs a stress component vs an energy per atom).
+  const SAMPLE_LEGEND = String.raw`y_i\text{: predicted} \quad \hat{y}_i\text{: reference} \quad N\text{: samples}`
+  const metricDefs: Record<string, MetricDef> = {
+    MAE: {
+      text: "Mean absolute error — average absolute deviation of predicted from reference. Always ≥ 0; lower is better.",
+      tex: String.raw`\mathrm{MAE} = \frac{1}{N}\sum_{i=1}^{N} \lvert y_i - \hat{y}_i \rvert`,
+      legend: SAMPLE_LEGEND,
+    },
+    RMSE: {
+      text: "Root-mean-square error — penalizes large errors more heavily than MAE.",
+      tex: String.raw`\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)^2}`,
+      legend: SAMPLE_LEGEND,
+    },
+    MBE: {
+      text: "Mean bias error — positive: the model over-predicts; negative: it under-predicts; near zero: no systematic offset.",
+      tex: String.raw`\mathrm{MBE} = \frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)`,
+      legend: SAMPLE_LEGEND,
+    },
+  }
 </script>
+
+{#snippet info(def: MetricDef)}
+  <button type="button" class="info" aria-label={def.text}>
+    ?
+    <span class="tip">
+      <span class="tip-text">{def.text}</span>
+      {#if def.tex}<span class="formula">{@html renderTex(def.tex)}</span>{/if}
+      {#if def.legend}<span class="legend">{@html renderTex(def.legend)}</span>{/if}
+    </span>
+  </button>
+{/snippet}
 
 {#if rows.length}
   <div class="metrics-card">
     <table class="metrics-table">
       <thead>
-        <tr><th>{firstHeader}</th><th>MAE</th><th>RMSE</th><th>Signed bias</th></tr>
+        <tr>
+          <th>{firstHeader}</th>
+          {#each ["MAE", "RMSE", "MBE"] as col}
+            <th><span class="head">{col}{@render info(metricDefs[col])}</span></th>
+          {/each}
+        </tr>
       </thead>
       <tbody>
         {#each rows as row}
           <tr>
-            <th scope="row">{row.label}</th>
+            <th scope="row">
+              <span class="head left">
+                {row.label}
+                {#if rowDefs[row.label]}{@render info(rowDefs[row.label])}{/if}
+              </span>
+            </th>
             <td>{formatMetric(row.mae)}<span class="unit">{unitOf(row)}</span></td>
             <td>{formatMetric(row.rmse)}<span class="unit">{unitOf(row)}</span></td>
             <td>
@@ -47,7 +104,8 @@
     width: fit-content;
     max-width: 100%;
     margin: 1.5rem auto 0;
-    overflow-x: auto;
+    /* visible (not auto) so info-icon tooltips can escape the table bounds */
+    overflow: visible;
   }
   .metrics-table {
     width: auto;
@@ -103,5 +161,108 @@
   }
   .na {
     color: #b8c2bb;
+  }
+  /* keep the label and its info icon on one line; right-aligned headers stay flush right */
+  .head {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    justify-content: flex-end;
+  }
+  .head.left {
+    justify-content: flex-start;
+  }
+  .info {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    padding: 0;
+    background: transparent;
+    border: 1px solid #b6c2bb;
+    border-radius: 50%;
+    color: #6b7a72;
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: help;
+    text-transform: none;
+    letter-spacing: 0;
+    flex: none;
+  }
+  .info:hover,
+  .info:focus-visible {
+    border-color: #769988;
+    color: #2a3a33;
+    outline: none;
+  }
+  .tip {
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    left: 50%;
+    z-index: 30;
+    width: max-content;
+    max-width: 20rem;
+    transform: translateX(-50%);
+    padding: 0.55rem 0.7rem;
+    border-radius: 0.5rem;
+    background: #1f2b26;
+    color: #f2f5ef;
+    font-size: 0.76rem;
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: 0;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms ease;
+    box-shadow: 0 8px 24px rgba(23, 34, 30, 0.22);
+  }
+  /* little pointer triangle under the bubble */
+  .tip::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: #1f2b26;
+  }
+  .info:hover .tip,
+  .info:focus-visible .tip {
+    opacity: 1;
+    visibility: visible;
+  }
+  .tip-text {
+    display: block;
+  }
+  /* rendered KaTeX equation: inherits the tooltip's light text color */
+  .formula {
+    display: block;
+    margin-top: 0.55rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(242, 245, 239, 0.18);
+    font-size: 0.95em;
+    text-align: center;
+    overflow-x: auto;
+  }
+  .formula :global(.katex-display) {
+    margin: 0;
+  }
+  /* symbol legend under the formula: smaller and dimmer than the equation */
+  .legend {
+    display: block;
+    margin-top: 0.4rem;
+    text-align: center;
+    font-size: 0.78em;
+    color: #c4cec8;
+    overflow-x: auto;
+  }
+  .legend :global(.katex-display) {
+    margin: 0;
   }
 </style>

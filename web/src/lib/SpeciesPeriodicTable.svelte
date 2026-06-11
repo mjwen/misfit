@@ -5,7 +5,7 @@
   import { type ColorScale } from "./colorSchemes"
 
   let {
-    title = "Per-species force error",
+    title = "Error by species",
     rows,
     unit,
     onselect,
@@ -53,7 +53,7 @@
   const color_scale_range = $derived<[number | null, number | null]>(
     metric === "bias" ? [-biasMax, biasMax] : [null, null],
   )
-  const metricLabel = $derived({ mae: "MAE", rmse: "RMSE", bias: "Signed bias", count: "Count" }[metric])
+  const metricLabel = $derived({ mae: "MAE", rmse: "RMSE", bias: "MBE", count: "Count" }[metric])
   // Count is dimensionless; MAE and bias carry the force unit.
   const colorBarTitle = $derived(metric === "count" || !unit ? metricLabel : `${metricLabel} (${unit})`)
 
@@ -81,7 +81,7 @@
         <select bind:value={metric}>
           <option value="mae">MAE</option>
           <option value="rmse">RMSE</option>
-          <option value="bias">Signed bias</option>
+          <option value="bias">MBE</option>
           <option value="count">Count</option>
         </select>
       </label>
@@ -115,7 +115,7 @@
             {#if row}
               <span>MAE: {format(row.mae)}{unit ? ` ${unit}` : ""}</span>
               <span>RMSE: {format(row.rmse)}{unit ? ` ${unit}` : ""}</span>
-              <span>Bias: {format(row.bias)}{unit ? ` ${unit}` : ""}</span>
+              <span>MBE: {format(row.bias)}{unit ? ` ${unit}` : ""}</span>
               <span>Count: {format(row.count)}</span>
             {:else}
               <span class="muted">Not in dataset</span>

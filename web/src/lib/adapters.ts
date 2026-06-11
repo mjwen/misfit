@@ -142,16 +142,28 @@ export interface BucketRow {
   lo: number
   hi: number
   count: number
-  metrics: { mae: number; bias: number }
+  metrics: { mae: number; rmse: number; bias: number }
 }
 
 // Selectable force-error quantity for the breakdown plots. `signed` controls whether
 // a signed bias is meaningful; `unit` distinguishes force-unit quantities from angle.
-export type ForceQuantity = "magnitude" | "components" | "parallel" | "perpendicular" | "angle"
+// Labels mirror the rows of the force metrics table.
+export type ForceQuantity =
+  | "magnitude"
+  | "components"
+  | "fx"
+  | "fy"
+  | "fz"
+  | "parallel"
+  | "perpendicular"
+  | "angle"
 
 export const FORCE_QUANTITIES: { value: ForceQuantity; label: string; signed: boolean; unit: "force" | "deg" }[] = [
   { value: "magnitude", label: "Magnitude", signed: true, unit: "force" },
-  { value: "components", label: "Per-component", signed: true, unit: "force" },
+  { value: "components", label: "All components", signed: true, unit: "force" },
+  { value: "fx", label: "Fx", signed: true, unit: "force" },
+  { value: "fy", label: "Fy", signed: true, unit: "force" },
+  { value: "fz", label: "Fz", signed: true, unit: "force" },
   { value: "parallel", label: "Parallel", signed: true, unit: "force" },
   { value: "perpendicular", label: "Perpendicular", signed: false, unit: "force" },
   { value: "angle", label: "Angle", signed: false, unit: "deg" },
@@ -172,6 +184,9 @@ export function forceQuantityValues(
   if (ref.some((v) => !Number.isFinite(v)) || pred.some((v) => !Number.isFinite(v))) return []
   const error = [pred[0] - ref[0], pred[1] - ref[1], pred[2] - ref[2]]
   if (quantity === "components") return error
+  if (quantity === "fx") return [error[0]]
+  if (quantity === "fy") return [error[1]]
+  if (quantity === "fz") return [error[2]]
   const inv = 1 / Math.max(refMag, eps)
   const hat = [ref[0] * inv, ref[1] * inv, ref[2] * inv]
   const par = error[0] * hat[0] + error[1] * hat[1] + error[2] * hat[2]
@@ -394,18 +409,61 @@ export function forceErrorBuckets(
     const lo = min + (span * bucket) / count
     const hi = min + (span * (bucket + 1)) / count
     const last = bucket === count - 1
-    let absSum = 0, sum = 0, nValues = 0, nAtoms = 0
+    let absSum = 0, sqSum = 0, sum = 0, nValues = 0, nAtoms = 0
     for (const atom of atoms) {
       if (atom.refMag < lo || (last ? atom.refMag > hi : atom.refMag >= hi)) continue
       nAtoms += 1
       for (const value of atom.values) {
-        absSum += Math.abs(value); sum += value; nValues += 1
+        absSum += Math.abs(value); sqSum += value * value; sum += value; nValues += 1
       }
     }
     const mae = nValues ? absSum / nValues : 0
+    const rmse = nValues ? Math.sqrt(sqSum / nValues) : 0
     const bias = nValues ? sum / nValues : 0
 
-    return { label: `[${lo.toFixed(2)}, ${hi.toFixed(2)})`, lo, hi, count: nAtoms, metrics: { mae, bias } }
+    return { label: `[${lo.toFixed(2)}, ${hi.toFixed(2)})`, lo, hi, count: nAtoms, metrics: { mae, rmse, bias } }
+  })
+}
+
+// Bucket the per-atom energy error by either reference energy per atom or structure
+// size (atom count), client-side, so the bucket count is adjustable in the UI. Honors
+// the active subset filter. Mirrors forceErrorBuckets.
+export function energyErrorBuckets(
+  payload: AnalysisPayload,
+  count: number,
+  mode: "reference" | "size",
+  subset: string,
+): BucketRow[] {
+  const plots = payload.energy?.plots
+  if (!plots?.ref_per_atom?.length || count < 1) return []
+  const items: { dim: number; error: number }[] = []
+  for (let index = 0; index < plots.ref_per_atom.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    const ref = plots.ref_per_atom[index]
+    const pred = plots.pred_per_atom[index]
+    const dim = mode === "size" ? Number(plots.n_atoms?.[index]) : ref
+    if (!Number.isFinite(dim) || !Number.isFinite(ref) || !Number.isFinite(pred)) continue
+    items.push({ dim, error: pred - ref })
+  }
+  if (!items.length) return []
+  const [min, max] = minMax(items.map((item) => item.dim))
+  const span = max - min || 1
+  const digits = mode === "size" ? 0 : 2
+
+  return Array.from({ length: count }, (_, bucket) => {
+    const lo = min + (span * bucket) / count
+    const hi = min + (span * (bucket + 1)) / count
+    const last = bucket === count - 1
+    let absSum = 0, sqSum = 0, sum = 0, n = 0
+    for (const item of items) {
+      if (item.dim < lo || (last ? item.dim > hi : item.dim >= hi)) continue
+      absSum += Math.abs(item.error); sqSum += item.error * item.error; sum += item.error; n += 1
+    }
+    const mae = n ? absSum / n : 0
+    const rmse = n ? Math.sqrt(sqSum / n) : 0
+    const bias = n ? sum / n : 0
+
+    return { label: `[${lo.toFixed(digits)}, ${hi.toFixed(digits)})`, lo, hi, count: n, metrics: { mae, rmse, bias } }
   })
 }
 

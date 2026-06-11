@@ -28,6 +28,7 @@ export type DashboardTab = "overview" | "energy" | "forces" | "stress"
 export interface EnergyPlots {
   pred_per_atom: number[]
   ref_per_atom: number[]
+  n_atoms?: number[]
   structures?: number[]
   subsets?: (string | null)[]
   species?: string[][]
@@ -194,16 +195,18 @@ export function createDemoPayload(): AnalysisPayload {
       plots: {
         ref_per_atom: ref,
         pred_per_atom: pred,
+        n_atoms: structures.map((index) => 2 + (index % 24)),
         structures,
         subsets,
         species: structures.map((index) => (index % 3 ? ["Si"] : ["O", "Si"])),
       },
-      reference_buckets: makeBuckets(ref, error, "mae_per_atom", "bias"),
+      reference_buckets: makeBuckets(ref, error, "mae_per_atom", "bias", "rmse_per_atom"),
       structure_size_buckets: makeBuckets(
         structures.map((index) => 2 + (index % 24)),
         error,
         "mae_per_atom",
         "bias",
+        "rmse_per_atom",
       ),
       outliers: topIndices(error).map((index) => ({
         structure: index,
@@ -294,6 +297,7 @@ export function createDemoPayload(): AnalysisPayload {
           component,
           count: values.length,
           mae: values.reduce((sum, value) => sum + Math.abs(value), 0) / values.length,
+          rmse: Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length),
           bias: values.reduce((sum, value) => sum + value, 0) / values.length,
         }
       }),
@@ -323,7 +327,13 @@ export function createDemoPayload(): AnalysisPayload {
   }
 }
 
-function makeBuckets(values: number[], errors: number[], maeKey: string, biasKey: string): Bucket[] {
+function makeBuckets(
+  values: number[],
+  errors: number[],
+  maeKey: string,
+  biasKey: string,
+  rmseKey?: string,
+): Bucket[] {
   const [min, max] = minMax(values)
 
   return Array.from({ length: 6 }, (_, bucket) => {
@@ -339,6 +349,7 @@ function makeBuckets(values: number[], errors: number[], maeKey: string, biasKey
       count: selected.length,
       metrics: {
         [maeKey]: selected.reduce((sum, value) => sum + Math.abs(value), 0) / selected.length,
+        ...(rmseKey ? { [rmseKey]: Math.sqrt(selected.reduce((sum, value) => sum + value * value, 0) / selected.length) } : {}),
         [biasKey]: bias,
       },
     }

@@ -328,6 +328,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 int(m.sum()),
                 {
                     "mae_per_atom": float(e_err[m].abs().mean()),
+                    "rmse_per_atom": float(e_err[m].pow(2).mean().sqrt()),
                     "bias": float(e_err[m].mean()),
                 },
             )
@@ -336,6 +337,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     for lo, hi, m in quantile_buckets(epa_ref, args.n_buckets):
         metrics = {
             "mae_per_atom": float(e_err[m].abs().mean()),
+            "rmse_per_atom": float(e_err[m].pow(2).mean().sqrt()),
             "bias": float(e_err[m].mean()),
         }
         if huber_delta is not None:
@@ -513,6 +515,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                         "component": component,
                         "count": int(component_error.numel()),
                         "mae": float(component_error.abs().mean()),
+                        "rmse": float(component_error.pow(2).mean().sqrt()),
                         "bias": float(component_error.mean()),
                     }
                 )
@@ -675,6 +678,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "plots": {
                 "ref_per_atom": _jsonify(epa_ref),
                 "pred_per_atom": _jsonify(epa_pred),
+                "n_atoms": _jsonify(n_at.long()),
                 "structures": list(range(len(df))),
                 "species": structure_species,
                 **({"subsets": structure_subsets} if "subset" in df.columns else {}),

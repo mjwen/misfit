@@ -37,7 +37,14 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
         "species",
     } <= set(payload)
     assert len(payload["energy"]["reference_buckets"]) == 2
+    assert {"mae_per_atom", "rmse_per_atom", "bias"} <= set(
+        payload["energy"]["reference_buckets"][0]["metrics"]
+    )
     assert len(payload["forces"]["reference_magnitude_buckets"]) == 2
+    # n_atoms feeds the dashboard's client-side structure-size bucketing.
+    assert len(payload["energy"]["plots"]["n_atoms"]) == len(
+        payload["energy"]["plots"]["ref_per_atom"]
+    )
     assert payload["energy"]["outliers"][0]["structure"] in {0, 1}
     assert payload["raw_data"]["records"]
     assert {
@@ -104,6 +111,7 @@ def test_schema_v2_stress_summaries_and_identifiers(
     assert stress["available"] is True
     assert stress["reference_count"] == 2
     assert len(stress["component_rows"]) == 9
+    assert {"mae", "rmse", "bias"} <= set(stress["component_rows"][0])
     assert len(stress["plots"]["ref_components"]) == 18
     assert len(stress["plots"]["structures"]) == 18
     assert stress["plots"]["components"][:9] == [
