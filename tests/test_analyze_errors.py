@@ -18,7 +18,8 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
     payload = build_payload(args)
 
     assert payload["schema_version"] == 2
-    assert payload["config"]["max_scatter"] is None
+    # max_scatter is a renderer choice (misfit plot), not an analysis input.
+    assert "max_scatter" not in payload["config"]
     assert payload["provenance"]["structures_analyzed"] == 2
     assert payload["provenance"]["atoms_analyzed"] == 4
     assert {

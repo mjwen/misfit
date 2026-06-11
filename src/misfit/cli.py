@@ -48,12 +48,6 @@ def cli() -> None:
     default=None,
     help="Neighbor cutoff (Å) for the min-distance diagnostic; default reads the sidecar.",
 )
-@click.option(
-    "--max-scatter",
-    type=int,
-    default=None,
-    help="Maximum points per matplotlib scatter plot; default plots all points.",
-)
 @click.option("--top-outliers", default=12, show_default=True)
 @click.option(
     "--min-species-count",
@@ -79,7 +73,6 @@ def analyze(
     delta: float | None,
     loss_type: str,
     r_cut: float | None,
-    max_scatter: int | None,
     top_outliers: int,
     min_species_count: int,
     energy_unit: str,
@@ -92,7 +85,6 @@ def analyze(
         delta=delta,
         loss_type=loss_type,
         r_cut=r_cut,
-        max_scatter=max_scatter,
         top_outliers=top_outliers,
         min_species_count=min_species_count,
         energy_unit=energy_unit,
@@ -135,11 +127,19 @@ def analyze(
     show_default=True,
     help="Quantile buckets for the breakdown figures.",
 )
-def plot(payload: str, out_dir: str | None, n_buckets: int) -> None:
+@click.option(
+    "--max-scatter",
+    type=int,
+    default=None,
+    help="Maximum points per scatter plot; default plots all points.",
+)
+def plot(
+    payload: str, out_dir: str | None, n_buckets: int, max_scatter: int | None
+) -> None:
     """Render the matplotlib report (report.md + figures/) from a payload."""
     from .plot_matplotlib import render_report
 
-    render_report(payload, out_dir, n_buckets)
+    render_report(payload, out_dir, n_buckets, max_scatter)
 
 
 if __name__ == "__main__":

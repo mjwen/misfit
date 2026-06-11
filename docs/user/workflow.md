@@ -5,7 +5,7 @@ the model once and revisit the resulting analysis without loading the model agai
 
 ## What the analysis provides
 
-- Headline energy, force, and stress MAE, RMSE, and bias.
+- Headline energy, force, and stress MAE, RMSE, and MBE (mean bias error).
 - Breakdowns by force magnitude, energy, structure size, chemical species, and dataset
   subset when available.
 - Parity and residual plots for energy, force components, and stress.
@@ -89,6 +89,7 @@ code.
 | `--device` | Prediction | Model evaluation device, such as `cpu` or `cuda`. |
 | `--skip-unsupported-species` | Prediction | Drop out-of-domain structures instead of stopping. |
 | `--n-buckets` | Plot | Granularity of the matplotlib breakdown figures. |
+| `--max-scatter` | Plot | Cap on points per scatter plot; default plots all points. |
 | `--top-outliers` | Analysis | Number of worst cases to include. |
 | `--energy-unit` / `--length-unit` | Analysis | Axis and label units; values are not converted. |
 

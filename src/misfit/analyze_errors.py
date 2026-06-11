@@ -55,7 +55,6 @@ class AnalyzeConfig:
         loss_type: Training loss type; ``"auto"`` reads the prediction metadata sidecar.
         r_cut: Neighbor cutoff (length units) for the min-distance diagnostic; ``None``
             reads the sidecar.
-        max_scatter: Maximum points per matplotlib scatter plot (renderer hint).
         top_outliers: Number of largest-residual records to list.
         min_species_count: Minimum atoms of an element to include it in per-species rows.
         energy_unit: Energy-unit label for reports/plots; values are not converted.
@@ -67,7 +66,6 @@ class AnalyzeConfig:
     delta: float | None = None
     loss_type: str = "auto"
     r_cut: float | None = None
-    max_scatter: int | None = None
     top_outliers: int = 12
     min_species_count: int = 1
     energy_unit: str = "eV"
@@ -552,7 +550,6 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             "loss_type": loss_type,
             "huber_delta": huber_delta,
             "r_cut": r_cut,
-            "max_scatter": args.max_scatter,
             "top_outliers": args.top_outliers,
             "min_species_count": args.min_species_count,
         },

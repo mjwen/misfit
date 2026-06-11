@@ -14,7 +14,6 @@ Example::
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 from .analyze_errors import symbol_of
 
@@ -96,6 +95,32 @@ def md_table(headers, rows):
     body = "\n".join("| " + " | ".join(esc(c) for c in r) + " |" for r in rows)
 
     return "\n".join([h, sep, body])
+
+
+def _format_metric(metric):
+    """Format a payload metric dict ``{name, value, unit}`` as a display string.
+
+    Signed metrics (MBE / bias) get an explicit sign; percentage and angle units are
+    formatted without a trailing unit token. ``None`` values render as ``n/a``.
+    """
+    value, unit, name = metric.get("value"), metric.get("unit"), metric["name"]
+    if value is None:
+        return "n/a"
+    if unit == "%":
+        return f"{value:.2f}%"
+    if unit == "deg":
+        return f"{value:.2f}"
+    signed = "mbe" in name.lower() or "bias" in name.lower()
+    num = f"{value:+.6f}" if signed else f"{value:.6f}"
+
+    return f"{num} {unit}" if unit else num
+
+
+def metrics_table(metrics):
+    """Render a payload ``metrics`` list as a two-column ``metric | value`` table."""
+    return md_table(
+        ["metric", "value"], [[m["name"], _format_metric(m)] for m in metrics]
+    )
 
 
 def _r2(ref, pred):
@@ -276,60 +301,12 @@ def bucket_scatter_grid(buckets, values_fn, unit, max_scatter, rng, suptitle, pa
     save_fig(fig, path, rect=(0, 0, 1, 0.97))
 
 
-def min_neighbor_distance(coords, cell, pbc, r_cut):
-    """Each atom's nearest-neighbor distance (Å) via carnet's matscipy neighbor list.
-
-    Reuses ``carnet.data.neighbor.get_neigh`` so the neighbor list (backend and cutoff)
-    matches the one the model was evaluated with. Possibly-NaN ``cell``/``pbc`` (pandas
-    fills absent values with float NaN) are coerced to a non-periodic system.
-
-    Args:
-        coords: ``(N, 3)`` Cartesian coordinates.
-        cell: ``(3, 3)`` lattice vectors, or ``None`` for a non-periodic system.
-        pbc: Length-3 booleans for periodicity per lattice direction.
-        r_cut: Neighbor cutoff (Å); must be large enough that every atom has a neighbor.
-
-    Returns:
-        ``(N,)`` array; ``inf`` for any atom without a neighbor within ``r_cut``.
-    """
-    import numpy as np
-    from carnet.data.neighbor import get_neigh
-
-    coords = np.asarray(coords, dtype=float)
-    out = np.full(len(coords), np.inf)
-
-    cell_arr = np.asarray(cell, dtype=float) if cell is not None else None
-    if cell_arr is None or cell_arr.ndim != 2 or not np.isfinite(cell_arr).all():
-        cell_arr = None
-    if cell_arr is None or np.ndim(pbc) == 0:
-        pbc_arr = np.array([False, False, False])
-    else:
-        pbc_arr = np.asarray(pbc).ravel()
-        finite = np.isfinite(np.asarray(pbc_arr, dtype=float)).all()
-        pbc_arr = (
-            pbc_arr.astype(bool)
-            if pbc_arr.shape == (3,) and finite
-            else (np.array([False, False, False]))
-        )
-
-    try:
-        edge_index, _, edge_vec, _ = get_neigh(
-            coords, r_cut, pbc=pbc_arr, cell=cell_arr
-        )
-    except RuntimeError:
-        # get_neigh raises when an atom has no neighbor within r_cut; leave those inf.
-        return out
-    dist = np.linalg.norm(edge_vec, axis=1)
-    np.minimum.at(out, edge_index[0], dist)
-
-    return out
-
-
 # --------------------------------------------------------------------------------------
 def render_report(
     payload_file: str = "error_analysis_results/analysis_payload.json",
     out_dir: str | None = None,
     n_buckets: int = 10,
+    max_scatter: int | None = None,
 ) -> None:
     """Build ``report.md`` and ``figures/`` from an analysis payload.
 
@@ -338,12 +315,13 @@ def render_report(
         out_dir: Output directory; defaults to the payload file's parent.
         n_buckets: Number of quantile buckets for the breakdown figures. This is a
             rendering choice, so it lives here rather than in the analysis payload.
+        max_scatter: Maximum points per scatter plot; ``None`` plots all points. Like
+            ``n_buckets``, this is a rendering choice rather than analysis input.
     """
     import json
 
     import matplotlib
     import numpy as np
-    import pandas as pd
     import torch
 
     matplotlib.use("Agg")
@@ -352,88 +330,80 @@ def render_report(
     payload = json.loads(payload_path.read_text())
     config = payload.get("config", {})
     units = payload.get("units", {})
-    raw_data = payload["raw_data"]
-    meta = raw_data.get("meta", {})
-    df = pd.DataFrame(raw_data["records"])
+    provenance = payload.get("provenance", {})
+    energy = payload["energy"]
+    forces = payload["forces"]
+    stress = payload.get("stress", {})
+    numerical = payload.get("numerical_health", {})
 
-    args = SimpleNamespace(
-        pred=payload.get("provenance", {}).get("predictions", ""),
-        out_dir=out_dir or payload_path.parent,
-        n_buckets=n_buckets,
-        delta=config.get("delta"),
-        loss_type=config.get("loss_type_requested", config.get("loss_type", "unknown")),
-        r_cut=config.get("r_cut"),
-        max_scatter=config.get("max_scatter"),
-        top_outliers=config.get("top_outliers", 12),
-        min_species_count=config.get("min_species_count", 1),
-        energy_unit=units.get("energy", "eV"),
-        length_unit=units.get("length", "Å"),
-    )
     loss_type = config.get("loss_type", "unknown")
     huber_delta = config.get("huber_delta")
-    r_cut = config.get("r_cut")
-    if r_cut is None:
-        print("[warn] no r_cut in payload; skipping min-neighbor-distance diagnostic.")
-    out = Path(args.out_dir)
+    min_species_count = config.get("min_species_count", 1)
+    out = Path(out_dir or payload_path.parent)
     figs = out / "figures"
     figs.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(0)
-    ms = args.max_scatter
-    energy_unit = args.energy_unit
-    length_unit = args.length_unit
+    ms = max_scatter
+    energy_unit = units.get("energy", "eV")
+    length_unit = units.get("length", "Å")
     energy_atom_unit = units.get("energy_per_atom", f"{energy_unit}/atom")
     force_unit = units.get("force", f"{energy_unit}/{length_unit}")
     stress_unit = units.get("stress", f"{energy_unit}/{length_unit}³")
 
-    # per-structure tensors
-    n_at = torch.tensor([len(c) for c in df["coords"]], dtype=torch.float64)
-    e_ref = torch.tensor(df["energy"].to_list(), dtype=torch.float64)
-    e_pred = torch.tensor(df["pred_energy"].to_list(), dtype=torch.float64)
-    # per-atom tensors, concatenated in structure order
-    f_ref = torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["forces"]])
-    f_pred = torch.cat(
-        [torch.tensor(x, dtype=torch.float64) for x in df["pred_forces"]]
+    # Every array below is read from the analysis payload; this renderer never recomputes
+    # the analysis. The quantile buckets, scatter/density figures, and per-species/subset
+    # aggregations further down are rendering choices derived from these same arrays.
+    eplots, fplots = energy["plots"], forces["plots"]
+    epa_ref = torch.tensor(eplots["ref_per_atom"], dtype=torch.float64)
+    epa_pred = torch.tensor(eplots["pred_per_atom"], dtype=torch.float64)
+    n_at = torch.tensor(eplots["n_atoms"], dtype=torch.float64)
+    struct_subset = eplots.get("subsets")
+
+    f_ref = torch.tensor(fplots["ref"], dtype=torch.float64)
+    f_pred = torch.tensor(fplots["pred"], dtype=torch.float64)
+    mag_ref = torch.tensor(fplots["ref_magnitude"], dtype=torch.float64)
+    mag_pred = torch.tensor(fplots["pred_magnitude"], dtype=torch.float64)
+    z = torch.tensor(fplots["atomic_numbers"], dtype=torch.long)
+    atom_subset = fplots.get("subsets")
+    # min_distances ship in the payload only when analysis was run with an r_cut;
+    # non-finite values are serialized as null, so map them back to inf.
+    md_list = fplots.get("min_distances")
+    has_min_dist = md_list is not None
+    mind = torch.tensor(
+        [float("inf") if v is None else v for v in md_list]
+        if has_min_dist
+        else [float("inf")] * int(f_ref.shape[0]),
+        dtype=torch.float64,
     )
-    z = torch.cat([torch.tensor(x) for x in df["atomic_number"]])
-    struct = torch.repeat_interleave(torch.arange(len(df)), n_at.long())
-    has_cell = "cell" in df.columns
-    has_pbc = "pbc" in df.columns
-    if r_cut is not None:
-        mind = torch.tensor(
-            np.concatenate(
-                [
-                    min_neighbor_distance(
-                        row["coords"],
-                        row["cell"] if has_cell else None,
-                        row["pbc"] if has_pbc else None,
-                        r_cut,
-                    )
-                    for _, row in df.iterrows()
-                ]
-            )
+    if not has_min_dist:
+        print(
+            "[warn] no min-neighbor distances in payload; run "
+            "'misfit analyze --r-cut ...' to include that diagnostic."
         )
-    else:
-        mind = torch.full((int(n_at.sum()),), float("inf"), dtype=torch.float64)
-    has_stress = "pred_stress" in df.columns and "stress" in df.columns
+
+    has_stress = bool(stress.get("available"))
+    n_struct = provenance.get("structures_analyzed", int(epa_ref.numel()))
+    n_atoms_total = provenance.get("atoms_analyzed", int(z.numel()))
 
     md = ["# Error-analysis report\n"]
-    prov_rows = [["predictions", f"`{args.pred}`"]]
-    if meta.get("checkpoint"):
-        prov_rows.append(["checkpoint", f"`{meta['checkpoint']}`"])
-    if meta.get("test_json"):
-        prov_rows.append(["test set", f"`{meta['test_json']}`"])
-    if meta.get("n_sampled") is not None:
+    prov_rows = [["predictions", f"`{provenance.get('predictions', '')}`"]]
+    if provenance.get("checkpoint"):
+        prov_rows.append(["checkpoint", f"`{provenance['checkpoint']}`"])
+    if provenance.get("test_json"):
+        prov_rows.append(["test set", f"`{provenance['test_json']}`"])
+    if provenance.get("n_sampled") is not None:
         sampled = (
-            f"{meta['n_sampled']} of {meta.get('n_total', '?')} "
-            f"(dropped {meta.get('n_dropped_unsupported', 0)} with unsupported species)"
+            f"{provenance['n_sampled']} of {provenance.get('n_total', '?')} "
+            f"(dropped {provenance.get('n_dropped_unsupported', 0)} "
+            "with unsupported species)"
         )
         prov_rows.append(["structures sampled", sampled])
     prov_rows += [
         ["loss type", loss_type],
         ["Huber delta", huber_delta if huber_delta is not None else "n/a"],
-        ["structures / atoms analyzed", f"{len(df)} / {len(z)}"],
+        ["structures / atoms analyzed", f"{n_struct} / {n_atoms_total}"],
         ["stress analyzed", has_stress],
-        ["buckets", args.n_buckets],
+        ["buckets", n_buckets],
         ["energy / length units", f"{energy_unit} / {length_unit}"],
     ]
     md.append(md_table(["field", "value"], prov_rows) + "\n")
@@ -445,8 +415,8 @@ def render_report(
         "$e_i = p_i-r_i$:\n"
         "\n- **MAE**: $\\frac{1}{N}\\sum_i |e_i|$.\n"
         "- **RMSE**: $\\sqrt{\\frac{1}{N}\\sum_i e_i^2}$.\n"
-        "- **bias mean(P-R)**: $\\frac{1}{N}\\sum_i e_i$. A positive value means "
-        "systematic overprediction; a negative value means systematic "
+        "- **MBE mean(P-R)** (mean bias error): $\\frac{1}{N}\\sum_i e_i$. A positive "
+        "value means systematic overprediction; a negative value means systematic "
         "underprediction.\n"
         "- **R²**: $1 - \\frac{\\sum_i e_i^2}{\\sum_i (r_i-\\bar{r})^2}$. Values "
         "closer to 1 indicate that predictions follow reference variation more "
@@ -509,24 +479,13 @@ def render_report(
         )
 
     # ================================ ENERGY ================================
-    epa_pred, epa_ref = e_pred / n_at, e_ref / n_at
+    # Headline metrics come straight from the payload; e_err is only used below for the
+    # render-time bucket aggregations and figures.
     e_err = epa_pred - epa_ref  # signed, in the dataset's energy unit per atom
     md.append("\n## Energy (per atom)\n")
-    energy_rows = [
-        ["MAE/atom", f"{e_err.abs().mean():.6f}"],
-        ["RMSE/atom", f"{e_err.pow(2).mean().sqrt():.6f}"],
-        ["bias mean(P-R)", f"{e_err.mean():+.6f}"],
-    ]
-    if huber_delta is not None:
-        energy_rows.append(
-            [
-                "% |err| > delta",
-                f"{100 * (e_err.abs() > huber_delta).float().mean():.2f}%",
-            ]
-        )
-    md.append(md_table(["metric", f"value ({energy_atom_unit})"], energy_rows) + "\n")
+    md.append(metrics_table(energy["metrics"]) + "\n")
     rows = []
-    for lo, hi, m in quantile_buckets(n_at, args.n_buckets):
+    for lo, hi, m in quantile_buckets(n_at, n_buckets):
         rows.append(
             [
                 f"[{lo:.0f},{hi:.0f}]",
@@ -551,7 +510,7 @@ def render_report(
         )
         + "\n"
     )
-    ebuckets = list(quantile_buckets(epa_ref, args.n_buckets))
+    ebuckets = list(quantile_buckets(epa_ref, n_buckets))
     rows = []
     for lo, hi, m in ebuckets:
         rows.append(
@@ -639,16 +598,15 @@ def render_report(
         "[by-bucket density](figures/energy_buckets_density.pdf)\n"
     )
 
-    # top energy outliers
-    order = e_err.abs().argsort(descending=True)[: args.top_outliers]
+    # top energy outliers (precomputed in the payload)
     rows = [
         [
-            i.item(),
-            int(n_at[i]),
-            f"{epa_ref[i]:.3f}",
-            f"{e_err[i]:+.6f}",
+            o["structure"],
+            o["n_atoms"],
+            f"{o['ref_energy_per_atom']:.3f}",
+            f"{o['error_per_atom']:+.6f}",
         ]
-        for i in order
+        for o in energy["outliers"]
     ]
     md.append("\n**Top energy outliers (by |error/atom|):**\n")
     md.append(
@@ -665,10 +623,10 @@ def render_report(
     )
 
     # ================================ FORCES ================================
+    # Headline metrics come from the payload; the vector decompositions below are
+    # render-time derivations used only for the breakdown buckets and figures.
     err = f_pred - f_ref
-    fc_err = err.abs().reshape(-1)
     fa_err = err.norm(dim=-1)
-    mag_pred, mag_ref = f_pred.norm(dim=-1), f_ref.norm(dim=-1)
     mag_diff = mag_pred - mag_ref
     eps = 1e-9
     fr_hat = f_ref / mag_ref.clamp_min(eps).unsqueeze(-1)
@@ -680,32 +638,8 @@ def render_report(
 
     md.append("\n## Forces\n")
     sig = mag_ref > 0.1
-    force_rows = [
-        [f"per-component MAE ({force_unit})", f"{fc_err.mean():.6f}"],
-        [f"per-component RMSE ({force_unit})", f"{fc_err.pow(2).mean().sqrt():.6f}"],
-        [
-            f"magnitude bias mean(|Fp|-|Fr|) ({force_unit})",
-            f"{mag_diff.mean():+.6f}",
-        ],
-        [
-            f"magnitude MAE mean(||Fp|-|Fr||) ({force_unit})",
-            f"{mag_diff.abs().mean():.6f}",
-        ],
-        [
-            "mean angle, |F_ref|>0.1 (deg)",
-            f"{angle[sig].mean():.2f}" if int(sig.sum()) else "n/a",
-        ],
-    ]
-    if huber_delta is not None:
-        force_rows.insert(
-            -1,
-            [
-                "% components |err| > delta",
-                f"{100 * (fc_err > huber_delta).float().mean():.2f}%",
-            ],
-        )
-    md.append(md_table(["metric", "value"], force_rows) + "\n")
-    fbuckets = list(quantile_buckets(mag_ref, args.n_buckets))
+    md.append(metrics_table(forces["metrics"]) + "\n")
+    fbuckets = list(quantile_buckets(mag_ref, n_buckets))
     rows = []
     for lo, hi, m in fbuckets:
         angle_mask = m & sig
@@ -743,22 +677,9 @@ def render_report(
         )
         + "\n"
     )
-    # auto-note on shrinkage
-    b0, b1 = (
-        float(mag_diff[fbuckets[0][2]].mean()),
-        float(mag_diff[fbuckets[-1][2]].mean()),
-    )
-    note = (
-        "magnitude **shrinkage** (overshoots small forces, undershoots large)"
-        if b0 > 0 > b1
-        else "systematic undershoot"
-        if b1 < 0
-        else "systematic overshoot"
-    )
-    md.append(
-        f"\n*Auto-note:* magnitude bias runs {b0:+.6f} → {b1:+.6f} "
-        f"{force_unit} from smallest to largest |F_ref| → {note}.\n"
-    )
+    # auto-note on magnitude shrinkage (precomputed in the payload)
+    if forces.get("auto_note"):
+        md.append(f"\n*Auto-note:* {forces['auto_note']}\n")
 
     # force figures: overall scatter + density (6 / 5 panels)
     comps = {
@@ -808,17 +729,16 @@ def render_report(
         "[by-bucket density](figures/forces_buckets_density.pdf)\n"
     )
 
-    # top force outliers + by-element
-    order = fa_err.argsort(descending=True)[: args.top_outliers]
+    # top force outliers (precomputed in the payload)
     rows = [
         [
-            int(struct[i]),
-            int(z[i]),
-            f"{mag_ref[i]:.2f}",
-            f"{fa_err[i]:.6f}",
-            f"{mind[i]:.2f}" if torch.isfinite(mind[i]) else "n/a",
+            o["structure"],
+            o["atomic_number"],
+            f"{o['ref_force_magnitude']:.2f}",
+            f"{o['force_error_magnitude']:.6f}",
+            f"{o['min_distance']:.2f}" if o.get("min_distance") is not None else "n/a",
         ]
-        for i in order
+        for o in forces["outliers"]
     ]
     md.append("\n**Top force outliers (by |F error|):**\n")
     md.append(
@@ -839,15 +759,13 @@ def render_report(
     for zz in z.unique().tolist():
         m = z == zz
         cnt = int(m.sum())
-        if cnt < args.min_species_count:
+        if cnt < min_species_count:
             continue
         species_rows.append(
             (zz, symbol_of(zz), cnt, float(err[m].mean()), float(err[m].abs().mean()))
         )
     species_rows.sort(key=lambda r: r[0])  # by atomic number, ascending
-    min_note = (
-        f" (min {args.min_species_count} atoms)" if args.min_species_count > 1 else ""
-    )
+    min_note = f" (min {min_species_count} atoms)" if min_species_count > 1 else ""
     md.append(
         f"\n**Force error by chemical species{min_note}:** ordered by atomic number; "
         "bias is the mean signed component error `mean(F_pred - F_ref)`, MAE the mean "
@@ -903,13 +821,13 @@ def render_report(
     # If the dataset carries a `subset` column (e.g. MAD's MC3D / MC2D / clusters /
     # molcrys / molfrags), report energy and force errors per subset; silently skip
     # otherwise. This also subsumes a periodicity-type breakdown when subsets encode it.
-    if "subset" in df.columns:
-        struct_subset = np.array(df["subset"].astype(str).tolist(), dtype=object)
-        atom_subset = struct_subset[struct.numpy()]
+    if struct_subset is not None and atom_subset is not None:
+        struct_sub = np.array(struct_subset, dtype=object)
+        atom_sub = np.array(atom_subset, dtype=object)
         rows = []
-        for sub in sorted(set(struct_subset.tolist())):
-            sm = torch.tensor(struct_subset == sub)
-            am = torch.tensor(atom_subset == sub)
+        for sub in sorted(set(struct_sub.tolist())):
+            sm = torch.tensor(struct_sub == sub)
+            am = torch.tensor(atom_sub == sub)
             rows.append(
                 [
                     sub,
@@ -943,49 +861,19 @@ def render_report(
         )
 
     # ================================ STRESS ================================
-    def stress9(x):
-        # Coerce each row to a flat 9-vector; null/ragged rows (e.g. stress=null filled
-        # with a NaN scalar by pandas for clusters / partially-periodic structures)
-        # become all-NaN so they can be masked out below instead of raising on a ragged
-        # np.array(...) build.
-        a = np.asarray(x, dtype=float).reshape(-1)
-
-        return a if a.size == 9 else np.full(9, np.nan)
-
     if has_stress:
-        s_ref = torch.tensor(
-            np.stack([stress9(x) for x in df["stress"]]), dtype=torch.float64
-        )
-        s_pred = torch.tensor(
-            np.stack([stress9(x) for x in df["pred_stress"]]), dtype=torch.float64
-        )
-        finite = torch.isfinite(s_ref).all(1) & torch.isfinite(s_pred).all(1)
-        s_ref, s_pred = s_ref[finite], s_pred[finite]
-        # In a mixed dataset, only fully-periodic structures carry reference stress; the
-        # rest are masked above. Skip the section entirely if none survive.
-        has_stress = int(finite.sum()) > 0
-
-    if has_stress:
-        serr = (s_pred - s_ref).reshape(-1)
+        splots = stress["plots"]
+        s_ref = torch.tensor(splots["ref_components"], dtype=torch.float64)
+        s_pred = torch.tensor(splots["pred_components"], dtype=torch.float64)
+        ref_count = stress.get("reference_count", 0)
+        total = stress.get("total_structures", n_struct)
         md.append(f"\n## Stress ({stress_unit})\n")
         md.append(
-            f"\nReference stress available for **{int(finite.sum())} / {len(df)}** "
+            f"\nReference stress available for **{ref_count} / {total}** "
             "structures (the rest -- clusters and partially-periodic systems -- carry "
             "no reference stress and are excluded).\n"
         )
-        stress_rows = [
-            ["per-component MAE", f"{serr.abs().mean():.6f}"],
-            ["per-component RMSE", f"{serr.pow(2).mean().sqrt():.6f}"],
-            ["bias mean(P-R)", f"{serr.mean():+.6f}"],
-        ]
-        if huber_delta is not None:
-            stress_rows.append(
-                [
-                    "% |err| > delta",
-                    f"{100 * (serr.abs() > huber_delta).float().mean():.2f}%",
-                ]
-            )
-        md.append(md_table(["metric", f"value ({stress_unit})"], stress_rows) + "\n")
+        md.append(metrics_table(stress["metrics"]) + "\n")
         fig, axes = plt.subplots(1, 2, figsize=(11, 5))
         scatter_panel(axes[0], s_ref, s_pred, "Stress components", stress_unit, ms, rng)
         residual_panel(
@@ -1002,7 +890,7 @@ def render_report(
 
     # ================================ NUMERICAL ================================
     md.append("\n## Numerical health\n")
-    n_bad = int(torch.isnan(f_pred).sum() + torch.isinf(f_pred).sum())
+    n_bad = numerical.get("nan_inf_predicted_forces", 0)
     fm = torch.isfinite(mind)
     rows = []
     if int(fm.sum()) > 0:
@@ -1012,7 +900,7 @@ def render_report(
                 int(m.sum()),
                 f"{fa_err[fm][m].mean() * inv_sqrt3:.6f}",
             ]
-            for lo, hi, m in quantile_buckets(mind[fm], args.n_buckets)
+            for lo, hi, m in quantile_buckets(mind[fm], n_buckets)
         ]
     md.append(f"\nNaN/Inf in predicted forces: **{n_bad}**\n")
     md.append(
