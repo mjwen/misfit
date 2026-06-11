@@ -31,9 +31,50 @@
   // Lighter, thinner gridlines than matterviz's default (gray, width 1).
   const gridStyle = { stroke: "#c2ccc3", "stroke-width": 0.8, "stroke-dasharray": "3" }
   const labels = $derived(rows.map((row) => String(row[labelKey] ?? "")))
-  // Tilt tick labels once there are enough bars that horizontal labels would overlap.
-  const tickRotation = $derived(labels.length > 8 ? -45 : 0)
+  // Rotate the category (x) tick labels only when horizontal ones would collide, then
+  // grow the plot's bottom padding/height so rotated labels aren't clipped. We measure
+  // pixel widths rather than counting bars so wide labels (e.g. element pairs) rotate
+  // sooner than short ones.
+  let plotWidth = $state(0)
+  let measurementContext: CanvasRenderingContext2D | null = null
+  const labelWidths = $derived(labels.map(measureLabelWidth))
+  // Horizontal px available per category, reserving ~100px for the y-axis and its label.
+  const categorySpacing = $derived(labels.length ? Math.max(plotWidth - 100, 0) / labels.length : 0)
+  // Rotate if any two adjacent labels' mean half-width (+12px gap) overflows their slot.
+  const tickRotation = $derived(
+    labelWidths.some((width, index) => {
+      const nextWidth = labelWidths[index + 1]
+
+      return nextWidth !== undefined && (width + nextWidth) / 2 + 12 > categorySpacing
+    })
+      ? -45
+      : 0,
+  )
+  // Vertical footprint of a -45° label: width·sin45° ≈ width/√2, plus a small gap.
+  const rotatedLabelDepth = $derived(
+    tickRotation ? Math.max(...labelWidths, 0) / Math.sqrt(2) + 12 : 0,
+  )
+  // Room below the axis: rotated labels + tick gap and axis title (70), else matterviz's
+  // ~60 default. Grow plotHeight in step so widening padding doesn't squash the bars.
+  const bottomPadding = $derived(tickRotation ? Math.ceil(rotatedLabelDepth + 70) : 60)
+  // Nudge the x-axis title down so it clears the rotated tick labels.
+  const axisLabelShift = $derived(
+    tickRotation ? Math.max(0, rotatedLabelDepth + 32 - (2 * bottomPadding) / 3) : 0,
+  )
+  const plotHeight = $derived(360 + bottomPadding - 60)
   const metrics = (row: Record<string, unknown>) => (row.metrics as Record<string, number> | undefined) ?? row
+
+  // Measure a tick label's rendered width. The font must match the SVG tick text, which
+  // inherits the app's 16px Inter (matterviz sets no font-family on its plot text). The
+  // length-based fallback covers SSR / missing canvas.
+  function measureLabelWidth(label: string): number {
+    if (typeof document === "undefined") return label.length * 8
+    measurementContext ??= document.createElement("canvas").getContext("2d")
+    if (!measurementContext) return label.length * 8
+    measurementContext.font = "16px Inter, ui-sans-serif, system-ui, sans-serif"
+
+    return measurementContext.measureText(label).width
+  }
 
   // Per-metric visibility. Keyed by series key; absence means visible, so series that
   // appear later (e.g. bias when switching to a signed quantity) default to shown.
@@ -95,19 +136,25 @@
   {:else if !series.length}
     <p class="muted">Select a metric to display.</p>
   {:else}
-    <BarPlot
-      {series}
-      mode="grouped"
-      display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
-      x_axis={{ label: xLabel ?? title, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
-      y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
-      show_legend={series.length > 1}
-      style="height: 360px"
-    />
+    <div class="bar-plot" bind:clientWidth={plotWidth}>
+      <BarPlot
+        {series}
+        mode="grouped"
+        display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
+        padding={{ b: bottomPadding }}
+        x_axis={{ label: xLabel ?? title, label_shift: { y: axisLabelShift }, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
+        y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
+        show_legend={series.length > 1}
+        style={`height: ${plotHeight}px`}
+      />
+    </div>
   {/if}
 </article>
 
 <style>
+  .bar-plot {
+    min-width: 0;
+  }
   .metric-toggles {
     display: flex;
     flex-wrap: wrap;
