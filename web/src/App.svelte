@@ -441,7 +441,7 @@
       </section>
     {/if}
   {:else}
-    <section class="empty"><p class="eyebrow">Three-stage workflow</p><ol><li><code>misfit-predict</code> evaluates the model.</li><li><code>misfit-analyze</code> creates the payload.</li><li>The dashboard guides diagnosis.</li></ol></section>
+    <section class="empty"><p class="eyebrow">Three-stage workflow</p><ol><li>Provide model predictions.</li><li><code>misfit analyze</code> creates the payload.</li><li>The dashboard guides diagnosis.</li></ol></section>
   {/if}
 </main>
 
