@@ -98,6 +98,7 @@
     <BarPlot
       {series}
       mode="grouped"
+      display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
       x_axis={{ label: xLabel ?? title, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
       y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
       show_legend={series.length > 1}
