@@ -16,20 +16,20 @@
     onselect: (row: Record<string, unknown>) => void
   } = $props()
 
-  type Metric = "mae" | "rmse" | "bias" | "count"
+  type Metric = "mae" | "rmse" | "mbe" | "count"
   let metric = $state<Metric>("mae")
   let scheme = $state("interpolateMagma")
   let scale = $state<ColorScale>("log")
   let active_element = $state<ChemicalElement | null>(null)
 
   // Apply sensible defaults when the metric type changes: a diverging scheme for
-  // signed bias (sequential otherwise), and a log scale for count (whose values span
+  // signed MBE (sequential otherwise), and a log scale for count (whose values span
   // orders of magnitude). Manual picks within a metric are left in place.
   let lastMetric: Metric = "mae"
   $effect(() => {
     if (metric !== lastMetric) {
-      if (metric === "bias") scheme = "interpolateRdBu"
-      else if (lastMetric === "bias") scheme = "interpolateMagma"
+      if (metric === "mbe") scheme = "interpolateRdBu"
+      else if (lastMetric === "mbe") scheme = "interpolateMagma"
       if (metric === "count") scale = "log"
       lastMetric = metric
     }
@@ -46,15 +46,15 @@
         .filter(([symbol, value]) => symbol && Number.isFinite(value)),
     ) as Partial<Record<ElementSymbol, number>>
   })
-  // Bias is signed, so use a diverging scale centered on zero with a symmetric range.
-  const biasMax = $derived(
-    Math.max(0, ...rows.map((row) => Math.abs(Number(row.bias ?? 0))).filter(Number.isFinite)),
+  // MBE is signed, so use a diverging scale centered on zero with a symmetric range.
+  const mbeMax = $derived(
+    Math.max(0, ...rows.map((row) => Math.abs(Number(row.mbe ?? 0))).filter(Number.isFinite)),
   )
   const color_scale_range = $derived<[number | null, number | null]>(
-    metric === "bias" ? [-biasMax, biasMax] : [null, null],
+    metric === "mbe" ? [-mbeMax, mbeMax] : [null, null],
   )
-  const metricLabel = $derived({ mae: "MAE", rmse: "RMSE", bias: "MBE", count: "Count" }[metric])
-  // Count is dimensionless; MAE and bias carry the force unit.
+  const metricLabel = $derived({ mae: "MAE", rmse: "RMSE", mbe: "MBE", count: "Count" }[metric])
+  // Count is dimensionless; MAE and MBE carry the force unit.
   const colorBarTitle = $derived(metric === "count" || !unit ? metricLabel : `${metricLabel} (${unit})`)
 
   function format(value: unknown): string {
@@ -72,22 +72,21 @@
   }
 </script>
 
+<!-- Dropdown controls sit above the figure, matching the parity and bar plots. -->
+<div class="plot-controls">
+  <label>
+    Metric
+    <select bind:value={metric}>
+      <option value="mae">MAE</option>
+      <option value="rmse">RMSE</option>
+      <option value="mbe">MBE</option>
+      <option value="count">Count</option>
+    </select>
+  </label>
+  <ColorBarControls bind:scheme bind:scale logDisabled={metric === "mbe"} />
+</div>
 <article class="bar-panel">
-  <div class="bar-title">
-    <h3>{title}</h3>
-    <div class="controls">
-      <label>
-        Metric
-        <select bind:value={metric}>
-          <option value="mae">MAE</option>
-          <option value="rmse">RMSE</option>
-          <option value="bias">MBE</option>
-          <option value="count">Count</option>
-        </select>
-      </label>
-      <ColorBarControls bind:scheme bind:scale logDisabled={metric === "bias"} />
-    </div>
-  </div>
+  <h3>{title}</h3>
   {#if rows.length}
     <!-- The table tracks the hovered tile via active_element; capture clicks on the
          wrapper to inspect that element's records. -->
@@ -115,7 +114,7 @@
             {#if row}
               <span>MAE: {format(row.mae)}{unit ? ` ${unit}` : ""}</span>
               <span>RMSE: {format(row.rmse)}{unit ? ` ${unit}` : ""}</span>
-              <span>MBE: {format(row.bias)}{unit ? ` ${unit}` : ""}</span>
+              <span>MBE: {format(row.mbe)}{unit ? ` ${unit}` : ""}</span>
               <span>Count: {format(row.count)}</span>
             {:else}
               <span class="muted">Not in dataset</span>
@@ -130,11 +129,9 @@
 </article>
 
 <style>
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    align-items: center;
+  /* extra breathing room separating the periodic table from the bar plot above it */
+  .plot-controls {
+    margin-top: 2rem;
   }
   .ptable-wrap {
     cursor: pointer;

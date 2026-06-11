@@ -77,19 +77,13 @@ export interface AnalysisPayload {
   energy?: {
     metrics?: Metric[]
     plots?: EnergyPlots
-    reference_buckets?: Bucket[]
-    structure_size_buckets?: Bucket[]
     outliers?: Record<string, unknown>[]
   }
   forces?: {
     metrics?: Metric[]
     plots?: ForcePlots
-    reference_magnitude_buckets?: Bucket[]
     auto_note?: string
     outliers?: Record<string, unknown>[]
-  }
-  species?: {
-    rows?: Record<string, unknown>[]
   }
   subsets?: {
     rows?: Record<string, unknown>[]
@@ -100,7 +94,6 @@ export interface AnalysisPayload {
     total_structures?: number
     metrics?: Metric[]
     plots?: StressPlots
-    component_rows?: Record<string, unknown>[]
     outliers?: Record<string, unknown>[]
   }
   numerical_health?: {
@@ -200,14 +193,6 @@ export function createDemoPayload(): AnalysisPayload {
         subsets,
         species: structures.map((index) => (index % 3 ? ["Si"] : ["O", "Si"])),
       },
-      reference_buckets: makeBuckets(ref, error, "mae_per_atom", "bias", "rmse_per_atom"),
-      structure_size_buckets: makeBuckets(
-        structures.map((index) => 2 + (index % 24)),
-        error,
-        "mae_per_atom",
-        "bias",
-        "rmse_per_atom",
-      ),
       outliers: topIndices(error).map((index) => ({
         structure: index,
         n_atoms: 2 + (index % 24),
@@ -238,12 +223,6 @@ export function createDemoPayload(): AnalysisPayload {
         subsets: atomStructures.map((structure) => subsets[structure]),
         min_distances: atomStructures.map((_, index) => 1.4 + (index % 80) / 40),
       },
-      reference_magnitude_buckets: makeBuckets(
-        refMagnitude,
-        predMagnitude.map((value, index) => value - refMagnitude[index]),
-        "mae",
-        "mag_bias",
-      ),
       outliers: topIndices(predMagnitude.map((value, index) => value - refMagnitude[index])).map(
         (index) => ({
           structure: atomStructures[index],
@@ -253,15 +232,6 @@ export function createDemoPayload(): AnalysisPayload {
           force_error_magnitude: Math.abs(predMagnitude[index] - refMagnitude[index]),
         }),
       ),
-    },
-    species: {
-      rows: ["O", "Si"].map((symbol, atomicNumber) => ({
-        symbol,
-        atomic_number: atomicNumber ? 14 : 8,
-        count: species.filter((value) => value === symbol).length,
-        mae: symbol === "O" ? 0.052 : 0.039,
-        bias: symbol === "O" ? -0.012 : -0.006,
-      })),
     },
     subsets: {
       rows: ["test", "validation"].map((subset, index) => ({
@@ -290,17 +260,6 @@ export function createDemoPayload(): AnalysisPayload {
         structures: stressStructures,
         components: stressLabels,
       },
-      component_rows: stressComponents.map((component, componentIndex) => {
-        const values = stressResidual.filter((_, index) => index % 9 === componentIndex)
-
-        return {
-          component,
-          count: values.length,
-          mae: values.reduce((sum, value) => sum + Math.abs(value), 0) / values.length,
-          rmse: Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length),
-          bias: values.reduce((sum, value) => sum + value, 0) / values.length,
-        }
-      }),
       outliers: topIndices(stressResidual).map((index) => ({
         structure: stressStructures[index],
         component: stressLabels[index],
@@ -327,13 +286,7 @@ export function createDemoPayload(): AnalysisPayload {
   }
 }
 
-function makeBuckets(
-  values: number[],
-  errors: number[],
-  maeKey: string,
-  biasKey: string,
-  rmseKey?: string,
-): Bucket[] {
+function makeBuckets(values: number[], errors: number[], maeKey: string, biasKey: string): Bucket[] {
   const [min, max] = minMax(values)
 
   return Array.from({ length: 6 }, (_, bucket) => {
@@ -349,7 +302,6 @@ function makeBuckets(
       count: selected.length,
       metrics: {
         [maeKey]: selected.reduce((sum, value) => sum + Math.abs(value), 0) / selected.length,
-        ...(rmseKey ? { [rmseKey]: Math.sqrt(selected.reduce((sum, value) => sum + value * value, 0) / selected.length) } : {}),
         [biasKey]: bias,
       },
     }

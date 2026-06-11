@@ -65,27 +65,29 @@
   )
 </script>
 
+<!-- Dropdown controls sit above the figure (like the parity plot); the metric ticks
+     stay inside the panel's title bar. -->
+{#if controls}
+  <div class="plot-controls">{@render controls()}</div>
+{/if}
 <article class="bar-panel">
-  {#if title || controls || showTicks}
+  {#if title || showTicks}
     <div class="bar-title">
       {#if title}<h3>{title}</h3>{/if}
-      <div class="controls">
-        {#if showTicks}
-          <div class="metric-toggles">
-            {#each availableDefs as def}
-              <label class="metric-tick">
-                <input
-                  type="checkbox"
-                  checked={!hidden[def.key]}
-                  onchange={(event) => (hidden[def.key] = !event.currentTarget.checked)}
-                />
-                {def.label}
-              </label>
-            {/each}
-          </div>
-        {/if}
-        {#if controls}{@render controls()}{/if}
-      </div>
+      {#if showTicks}
+        <div class="metric-toggles">
+          {#each availableDefs as def}
+            <label class="metric-tick">
+              <input
+                type="checkbox"
+                checked={!hidden[def.key]}
+                onchange={(event) => (hidden[def.key] = !event.currentTarget.checked)}
+              />
+              {def.label}
+            </label>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
   {#if !rows.length}

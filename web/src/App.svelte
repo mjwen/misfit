@@ -17,6 +17,7 @@
     plotData,
     stressMetricsRows,
     FORCE_QUANTITIES,
+    type ForceBinBy,
     type ForceQuantity,
     type ForceView,
     type PointMeta,
@@ -57,7 +58,18 @@
   )
   let forceBucketCount = $state(8)
   let forceQuantity = $state<ForceQuantity>("magnitude")
+  let forceBucketX = $state<ForceBinBy>("magnitude")
   let barPalette = $state(categoricalPalettes[0].value)
+  // Minimum-neighbor distance is only present when the payload was generated with an
+  // r_cut, so only offer it as a binning dimension when the data actually has it.
+  const forceHasDistance = $derived(
+    payload?.forces?.plots?.min_distances?.some((value) => typeof value === "number" && Number.isFinite(value)) ?? false,
+  )
+  // Fall back to magnitude binning if the loaded payload has no distance data, so the
+  // selector can't stay stuck on a "distance" option that is no longer offered.
+  $effect(() => {
+    if (!forceHasDistance && forceBucketX === "distance") forceBucketX = "magnitude"
+  })
   let energyBucketX = $state<"reference" | "size">("reference")
   let energyBucketCount = $state(8)
   const energyBuckets = $derived(
@@ -133,7 +145,14 @@
     activeTab === "forces" ? FORCE_ROW_DEFS : activeTab === "stress" ? STRESS_ROW_DEFS : ENERGY_ROW_DEFS,
   )
   const forceBuckets = $derived(
-    payload ? forceErrorBuckets(payload, forceBucketCount, subset, species, forceQuantity) : [],
+    payload ? forceErrorBuckets(payload, forceBucketCount, subset, species, forceQuantity, forceBucketX) : [],
+  )
+  // Per-component stress error bars reuse the same client-side rows as the metrics
+  // table, minus the pooled "All components" row.
+  const stressBars = $derived(
+    payload && activeTab === "stress"
+      ? (stressMetricsRows(payload).filter((row) => row.label !== "All components") as unknown as Record<string, unknown>[])
+      : [],
   )
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   // Shared categorical palette applied to every bar chart in the dashboard.
@@ -326,13 +345,13 @@
               <div class="full-span">
                 <DiagnosticBars
                   title="Error by bucket"
-                  xLabel={energyByReference ? "Reference energy bucket" : "Structure-size bucket"}
+                  xLabel={energyByReference ? "Reference energy" : "Structure size"}
                   rows={energyBuckets as unknown as Record<string, unknown>[]}
-                  labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "bias", label: "MBE" }]}
+                  labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "mbe", label: "MBE" }]}
                   yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors}
                 >
                   {#snippet controls()}
-                    <label>X axis<select bind:value={energyBucketX}>
+                    <label>Bin by<select bind:value={energyBucketX}>
                       <option value="reference">Reference energy</option>
                       <option value="size">Structure size</option>
                     </select></label>
@@ -345,9 +364,13 @@
               </div>
             {:else if activeTab === "forces"}
               <div class="full-span">
-                <DiagnosticBars title="Error by bucket" xLabel="Reference magnitude" rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "bias", label: "MBE" }] : [])]} yLabel={forceQtyMeta.unit === "deg" ? "Angle" : "Force error"} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
+                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference magnitude"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
                   {#snippet controls()}
                     <label>Quantity<select bind:value={forceQuantity}>{#each FORCE_QUANTITIES as q}<option value={q.value}>{q.label}</option>{/each}</select></label>
+                    <label>Bin by<select bind:value={forceBucketX}>
+                      <option value="magnitude">Reference |F|</option>
+                      {#if forceHasDistance}<option value="distance">Min. neighbor distance</option>{/if}
+                    </select></label>
                     <label>Buckets<select bind:value={forceBucketCount}>{#each [4, 6, 8, 10, 12, 16, 20] as value}<option {value}>{value}</option>{/each}</select></label>
                     <label>Color<select bind:value={barPalette}>{#each categoricalPalettes as palette}<option value={palette.value}>{palette.label}</option>{/each}</select></label>
                   {/snippet}
@@ -357,7 +380,7 @@
                 <SpeciesPeriodicTable title="Error by species" rows={speciesRows} unit={payload.units?.force} onselect={selectForceSpecies} />
               </div>
             {:else}
-              <DiagnosticBars title="Error by component" xLabel="Stress tensor component" rows={payload.stress?.component_rows ?? []} labelKey="component" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "bias", label: "MBE" }]} yLabel="Stress error" unit={payload.units?.stress} colors={barColors} />
+              <DiagnosticBars title="Error by component" xLabel="Stress tensor component" rows={stressBars} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "mbe", label: "MBE" }]} yLabel="Stress error" unit={payload.units?.stress} colors={barColors} />
             {/if}
           </div>
         {/key}

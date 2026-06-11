@@ -85,10 +85,10 @@
             <td>{formatMetric(row.mae)}<span class="unit">{unitOf(row)}</span></td>
             <td>{formatMetric(row.rmse)}<span class="unit">{unitOf(row)}</span></td>
             <td>
-              {#if row.bias === null}
+              {#if row.mbe === null}
                 <span class="na">—</span>
               {:else}
-                {formatMetric(row.bias)}<span class="unit">{unitOf(row)}</span>
+                {formatMetric(row.mbe)}<span class="unit">{unitOf(row)}</span>
               {/if}
             </td>
           </tr>

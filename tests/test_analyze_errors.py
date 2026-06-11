@@ -34,14 +34,9 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
         "findings",
         "energy",
         "forces",
-        "species",
     } <= set(payload)
-    assert len(payload["energy"]["reference_buckets"]) == 2
-    assert {"mae_per_atom", "rmse_per_atom", "bias"} <= set(
-        payload["energy"]["reference_buckets"][0]["metrics"]
-    )
-    assert len(payload["forces"]["reference_magnitude_buckets"]) == 2
-    # n_atoms feeds the dashboard's client-side structure-size bucketing.
+    # Breakdown buckets are computed client-side; the payload only carries the raw
+    # plot arrays. n_atoms feeds the dashboard's structure-size bucketing.
     assert len(payload["energy"]["plots"]["n_atoms"]) == len(
         payload["energy"]["plots"]["ref_per_atom"]
     )
@@ -110,8 +105,14 @@ def test_schema_v2_stress_summaries_and_identifiers(
 
     assert stress["available"] is True
     assert stress["reference_count"] == 2
-    assert len(stress["component_rows"]) == 9
-    assert {"mae", "rmse", "bias"} <= set(stress["component_rows"][0])
+    # Per-component bars are derived client-side from residual_components; the payload
+    # carries the raw component arrays plus summary metrics.
+    assert {m["name"] for m in stress["metrics"]} >= {
+        "per-component MAE",
+        "per-component RMSE",
+        "MBE mean(P-R)",
+    }
+    assert len(stress["plots"]["residual_components"]) == 18
     assert len(stress["plots"]["ref_components"]) == 18
     assert len(stress["plots"]["structures"]) == 18
     assert stress["plots"]["components"][:9] == [

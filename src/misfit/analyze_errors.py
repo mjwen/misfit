@@ -32,8 +32,8 @@ CHEMICAL_SYMBOLS = (
 
 METRIC_GUIDE = [
     "Values are reported in the dataset's native units. No unit conversion is applied.",
-    "MAE is mean absolute error; RMSE is root mean squared error; bias mean(P-R) is "
-    "the signed prediction-minus-reference mean.",
+    "MAE is mean absolute error; RMSE is root mean squared error; MBE (mean bias "
+    "error) is the signed prediction-minus-reference mean.",
     "Energy errors are reported per atom. Force MAE/RMSE are reported per component; "
     "force magnitude diagnostics use vector norms.",
     "Quantile buckets use [lo, hi) intervals, except the final bucket includes hi.",
@@ -195,6 +195,21 @@ def _metric(name: str, value: Any, unit: str | None = None) -> dict[str, Any]:
     return {"name": name, "value": _jsonify(value), "unit": unit}
 
 
+def _mae(errors) -> float:
+    """Mean absolute error of a tensor of (predicted − reference) values."""
+    return float(errors.abs().mean())
+
+
+def _rmse(errors) -> float:
+    """Root-mean-square error of a tensor of (predicted − reference) values."""
+    return float(errors.pow(2).mean().sqrt())
+
+
+def _mbe(errors) -> float:
+    """Mean bias error (signed mean) of a tensor of (predicted − reference) values."""
+    return float(errors.mean())
+
+
 def _table(
     headers: list[str], rows: list[list[Any]], description: str = ""
 ) -> dict[str, Any]:
@@ -312,41 +327,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     mag_diff = mag_pred - mag_ref
     eps = 1e-9
     fr_hat = f_ref / mag_ref.clamp_min(eps).unsqueeze(-1)
-    err_par = (err * fr_hat).sum(-1)
-    err_perp = (err - err_par.unsqueeze(-1) * fr_hat).norm(dim=-1)
     cos = (f_pred * fr_hat).sum(-1) / mag_pred.clamp_min(eps)
     angle = torch.rad2deg(torch.arccos(cos.clamp(-1, 1)))
-    inv_sqrt3 = 1 / 3**0.5
-
-    energy_size_buckets = []
-    for lo, hi, m in quantile_buckets(n_at, args.n_buckets):
-        energy_size_buckets.append(
-            _bucket(
-                f"[{lo:.0f},{hi:.0f}]",
-                lo,
-                hi,
-                int(m.sum()),
-                {
-                    "mae_per_atom": float(e_err[m].abs().mean()),
-                    "rmse_per_atom": float(e_err[m].pow(2).mean().sqrt()),
-                    "bias": float(e_err[m].mean()),
-                },
-            )
-        )
-    energy_ref_buckets = []
-    for lo, hi, m in quantile_buckets(epa_ref, args.n_buckets):
-        metrics = {
-            "mae_per_atom": float(e_err[m].abs().mean()),
-            "rmse_per_atom": float(e_err[m].pow(2).mean().sqrt()),
-            "bias": float(e_err[m].mean()),
-        }
-        if huber_delta is not None:
-            metrics["pct_abs_err_gt_delta"] = float(
-                100 * (e_err[m].abs() > huber_delta).float().mean()
-            )
-        energy_ref_buckets.append(
-            _bucket(f"[{lo:.4f},{hi:.4f})", lo, hi, int(m.sum()), metrics)
-        )
+    inv_sqrt3 = 1 / 3**0.5  # per-component MAE = atom-error norm / √3
 
     energy_order = e_err.abs().argsort(descending=True)[: args.top_outliers]
     energy_outliers = [
@@ -361,12 +344,10 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
 
     sig = mag_ref > 0.1
     force_metrics = [
-        _metric("per-component MAE", float(fc_err.mean()), force_unit),
-        _metric("per-component RMSE", float(fc_err.pow(2).mean().sqrt()), force_unit),
-        _metric("magnitude bias mean(|Fp|-|Fr|)", float(mag_diff.mean()), force_unit),
-        _metric(
-            "magnitude MAE mean(||Fp|-|Fr||)", float(mag_diff.abs().mean()), force_unit
-        ),
+        _metric("per-component MAE", _mae(err), force_unit),
+        _metric("per-component RMSE", _rmse(err), force_unit),
+        _metric("magnitude MBE mean(|Fp|-|Fr|)", _mbe(mag_diff), force_unit),
+        _metric("magnitude MAE mean(||Fp|-|Fr||)", _mae(mag_diff), force_unit),
         _metric(
             "mean angle, |F_ref|>0.1",
             float(angle[sig].mean()) if int(sig.sum()) else None,
@@ -383,32 +364,11 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             ),
         )
 
-    force_buckets = []
-    force_bucket_masks = []
-    for lo, hi, m in quantile_buckets(mag_ref, args.n_buckets):
-        angle_mask = m & sig
-        force_buckets.append(
-            _bucket(
-                f"[{lo:.2f},{hi:.2f})",
-                lo,
-                hi,
-                int(m.sum()),
-                {
-                    "mae": float(fa_err[m].mean() * inv_sqrt3),
-                    "mag_bias": float(mag_diff[m].mean()),
-                    "mag_mae": float(mag_diff[m].abs().mean()),
-                    "angle": float(angle[angle_mask].mean())
-                    if int(angle_mask.sum())
-                    else None,
-                    "abs_parallel": float(err_par[m].abs().mean()),
-                    "perpendicular": float(err_perp[m].mean()),
-                },
-            )
-        )
-        force_bucket_masks.append(m)
-
-    b0 = float(mag_diff[force_bucket_masks[0]].mean()) if force_bucket_masks else 0.0
-    b1 = float(mag_diff[force_bucket_masks[-1]].mean()) if force_bucket_masks else 0.0
+    # The breakdown buckets are computed client-side in the dashboard; here we only need
+    # the smallest- and largest-|F_ref| bucket means for the magnitude-bias auto-note.
+    bucket_masks = [m for _, _, m in quantile_buckets(mag_ref, args.n_buckets)]
+    b0 = float(mag_diff[bucket_masks[0]].mean()) if bucket_masks else 0.0
+    b1 = float(mag_diff[bucket_masks[-1]].mean()) if bucket_masks else 0.0
     note = (
         "magnitude **shrinkage** (overshoots small forces, undershoots large)"
         if b0 > 0 > b1
@@ -435,23 +395,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         for i in force_order
     ]
 
-    species_rows = []
-    for zz in z.unique().tolist():
-        m = z == zz
-        cnt = int(m.sum())
-        if cnt < args.min_species_count:
-            continue
-        species_rows.append(
-            {
-                "atomic_number": int(zz),
-                "symbol": symbol_of(int(zz)),
-                "count": cnt,
-                "bias": float(err[m].mean()),
-                "mae": float(err[m].abs().mean()),
-            }
-        )
-    species_rows.sort(key=lambda r: r["atomic_number"])
-
     subsets = None
     if "subset" in df.columns:
         struct_subset = np.array(df["subset"].astype(str).tolist(), dtype=object)
@@ -465,10 +408,8 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                     "subset": sub,
                     "structures": int(sm.sum()),
                     "atoms": int(am.sum()),
-                    "energy_mae_per_atom": float(e_err[sm].abs().mean()),
-                    "energy_bias_per_atom": float(e_err[sm].mean()),
-                    "force_mae": float(err[am].abs().mean()),
-                    "force_mag_bias": float(mag_diff[am].mean()),
+                    "energy_mae_per_atom": _mae(e_err[sm]),
+                    "force_mae": _mae(err[am]),
                 }
             )
         subsets = {
@@ -493,11 +434,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             stress_structures = torch.repeat_interleave(finite_structures, 9)
             stress_components = STRESS_COMPONENTS * int(finite.sum())
             stress_metrics = [
-                _metric("per-component MAE", float(serr.abs().mean()), stress_unit),
-                _metric(
-                    "per-component RMSE", float(serr.pow(2).mean().sqrt()), stress_unit
-                ),
-                _metric("bias mean(P-R)", float(serr.mean()), stress_unit),
+                _metric("per-component MAE", _mae(serr), stress_unit),
+                _metric("per-component RMSE", _rmse(serr), stress_unit),
+                _metric("MBE mean(P-R)", _mbe(serr), stress_unit),
             ]
             if huber_delta is not None:
                 stress_metrics.append(
@@ -506,18 +445,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                         float(100 * (serr.abs() > huber_delta).float().mean()),
                         "%",
                     )
-                )
-            stress_component_rows = []
-            for component_index, component in enumerate(STRESS_COMPONENTS):
-                component_error = s_pred[:, component_index] - s_ref[:, component_index]
-                stress_component_rows.append(
-                    {
-                        "component": component,
-                        "count": int(component_error.numel()),
-                        "mae": float(component_error.abs().mean()),
-                        "rmse": float(component_error.pow(2).mean().sqrt()),
-                        "bias": float(component_error.mean()),
-                    }
                 )
             stress_order = serr.abs().argsort(descending=True)[: args.top_outliers]
             stress_outliers = [
@@ -535,7 +462,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 "reference_count": int(finite.sum()),
                 "total_structures": len(df),
                 "metrics": stress_metrics,
-                "component_rows": stress_component_rows,
                 "outliers": stress_outliers,
                 "plots": {
                     "ref_components": _jsonify(s_ref.reshape(-1)),
@@ -581,33 +507,37 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             {"kind": "force_magnitude"},
         )
     )
-    if species_rows:
-        worst_species = max(species_rows, key=lambda row: row["mae"])
+    # Worst-species and worst-bucket findings are derived on the fly; the per-species
+    # and per-bucket tables themselves are computed client-side in the dashboard.
+    species_mae = {
+        symbol_of(int(zz)): _mae(err[z == zz])
+        for zz in z.unique().tolist()
+        if int((z == zz).sum()) >= args.min_species_count
+    }
+    if species_mae:
+        worst_symbol = max(species_mae, key=species_mae.__getitem__)
         findings.append(
             _finding(
                 "warning",
-                f"{worst_species['symbol']} has the largest force MAE",
-                f"Per-component MAE is {worst_species['mae']:.6f} {force_unit}.",
+                f"{worst_symbol} has the largest force MAE",
+                f"Per-component MAE is {species_mae[worst_symbol]:.6f} {force_unit}.",
                 "forces",
-                {"kind": "species", "value": worst_species["symbol"]},
+                {"kind": "species", "value": worst_symbol},
             )
         )
-    if energy_ref_buckets:
-        worst_energy_bucket = max(
-            energy_ref_buckets, key=lambda bucket: bucket["metrics"]["mae_per_atom"]
-        )
+    energy_bucket_mae = [
+        (f"[{lo:.4f},{hi:.4f})", _mae(e_err[m]))
+        for lo, hi, m in quantile_buckets(epa_ref, args.n_buckets)
+    ]
+    if energy_bucket_mae:
+        label, worst = max(energy_bucket_mae, key=lambda item: item[1])
         findings.append(
             _finding(
                 "warning",
                 "Worst energy reference range",
-                f"{worst_energy_bucket['label']} has MAE "
-                f"{worst_energy_bucket['metrics']['mae_per_atom']:.6f} "
-                f"{energy_atom_unit}.",
+                f"{label} has MAE {worst:.6f} {energy_atom_unit}.",
                 "energy",
-                {
-                    "kind": "energy_reference_bucket",
-                    "value": worst_energy_bucket["label"],
-                },
+                {"kind": "energy_reference_bucket", "value": label},
             )
         )
     findings.append(
@@ -655,11 +585,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "findings": findings,
         "energy": {
             "metrics": [
-                _metric("MAE/atom", float(e_err.abs().mean()), energy_atom_unit),
-                _metric(
-                    "RMSE/atom", float(e_err.pow(2).mean().sqrt()), energy_atom_unit
-                ),
-                _metric("bias mean(P-R)", float(e_err.mean()), energy_atom_unit),
+                _metric("MAE/atom", _mae(e_err), energy_atom_unit),
+                _metric("RMSE/atom", _rmse(e_err), energy_atom_unit),
+                _metric("MBE mean(P-R)", _mbe(e_err), energy_atom_unit),
                 *(
                     [
                         _metric(
@@ -672,8 +600,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                     else []
                 ),
             ],
-            "structure_size_buckets": energy_size_buckets,
-            "reference_buckets": energy_ref_buckets,
             "outliers": energy_outliers,
             "plots": {
                 "ref_per_atom": _jsonify(epa_ref),
@@ -686,7 +612,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         },
         "forces": {
             "metrics": force_metrics,
-            "reference_magnitude_buckets": force_buckets,
             "auto_note": force_note,
             "outliers": force_outliers,
             "plots": {
@@ -701,10 +626,6 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
                 **({"subsets": atom_subsets} if "subset" in df.columns else {}),
                 **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
             },
-        },
-        "species": {
-            "min_count": args.min_species_count,
-            "rows": species_rows,
         },
         "subsets": subsets,
         "stress": stress,
