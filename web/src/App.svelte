@@ -53,6 +53,7 @@
   let forceView: ForceView = $state("Magnitude")
   let outlierField = $state(FORCE_OUTLIER_QUANTITIES[0].value)
   let outlierRowCount = $state(20)
+  let outlierScope = $state<"all" | "structure">("all")
   let inspectorTitle = $state("")
   let inspectorRecords: PointMeta[] = $state([])
   let outlierColumnOrders = $state<Record<PropertyTab, string[]>>({
@@ -67,6 +68,10 @@
     { value: "size", label: "Structure size" },
   ] as const
   const ROW_OPTIONS = [20, 50, 100].map((value) => ({ value, label: String(value) }))
+  const OUTLIER_SCOPE_OPTIONS = [
+    { value: "all", label: "Per atom" },
+    { value: "structure", label: "Per structure" },
+  ] as const
 
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
@@ -85,10 +90,21 @@
     // one-row-per-atom list (every decomposition field present) and rank by the absolute
     // value of the separately-selected error quantity.
     const magnitude = (value: unknown) => Math.abs(typeof value === "number" ? value : NaN) || 0
+    const ranked = plotData(payload, "forces", "Magnitude", subset, species).points.toSorted(
+      (left, right) => magnitude(right[outlierField]) - magnitude(left[outlierField]),
+    )
+    // Optionally keep only the worst-ranked atom of each configuration. De-duplicate before
+    // slicing so the top N covers N distinct structures rather than N rows.
+    const seen = new Set<unknown>()
+    const limited = ranked.filter((record) => {
+      if (outlierScope !== "structure") return true
+      if (seen.has(record.structure)) return false
+      seen.add(record.structure)
 
-    return plotData(payload, "forces", "Magnitude", subset, species)
-      .points.toSorted((left, right) => magnitude(right[outlierField]) - magnitude(left[outlierField]))
-      .slice(0, outlierRowCount)
+      return true
+    })
+
+    return limited.slice(0, outlierRowCount)
   })
   const activeOutlierColumns = $derived(
     activeTab === "overview" ? [] : outlierColumns(activeTab, subsets.length > 0),
@@ -471,6 +487,10 @@
               <div class="field">
                 <span class="field-label">Rank by<button type="button" class="help" aria-label="How outliers are ranked">?<span class="help-tip">Outliers are ranked by the absolute value of the selected quantity — the atoms with the largest deviation appear first.</span></button></span>
                 <SelectControl id="outlier-quantity" ariaLabel="Rank outliers by" bind:value={outlierField} options={FORCE_OUTLIER_QUANTITIES} />
+              </div>
+              <div class="field">
+                <span class="field-label">Granularity<button type="button" class="help" aria-label="Outlier granularity">?<span class="help-tip">When several atoms in the same configuration are high-error: "Per atom" lists each of them, while "Per structure" keeps only the worst-ranked atom from each configuration.</span></button></span>
+                <SelectControl id="outlier-scope" ariaLabel="Outlier granularity" bind:value={outlierScope} options={OUTLIER_SCOPE_OPTIONS} />
               </div>
             {/if}
             <label>Rows<SelectControl id="outlier-rows" bind:value={outlierRowCount} options={ROW_OPTIONS} /></label>
