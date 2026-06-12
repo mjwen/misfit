@@ -168,13 +168,13 @@
     align-items: center;
     color: #52635b;
     font-size: 0.75rem;
-    font-weight: 700;
+    font-weight: 400;
     text-transform: none;
     cursor: pointer;
   }
   .metric-toggles input {
     margin: 0;
     cursor: pointer;
-    accent-color: #315140;
+    accent-color: #7f8b84;
   }
 </style>

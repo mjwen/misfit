@@ -31,12 +31,12 @@
 </script>
 
 <div class="plot-controls histogram-controls">
-  <NumberSlider label="Bins" bind:value={bins} min={10} max={100} step={5} />
   {@render controls?.()}
   <label>Scale<SelectControl id="histogram-scale" bind:value={scale} options={[
     { value: "linear", label: "Linear" },
     { value: "log", label: "Log" },
   ]} /></label>
+  <NumberSlider label="Bins" bind:value={bins} min={10} max={100} step={5} />
 </div>
 <article class="plot-panel histogram-panel">
   <h3>Residual distribution</h3>

@@ -7,6 +7,7 @@
     value: T
     label: string
     tex?: string
+    group?: string
   }
 
   let {
@@ -33,7 +34,11 @@
   let openAbove = $state(false)
   let listMaxHeight = $state(320)
   const selected = $derived(options.find((option) => option.value === value) ?? options[0])
-  const activeOptionId = $derived(open ? `${id}-option-${activeIndex}` : undefined)
+  // Callers may pass an id derived from labels/keys that contain spaces (e.g. a plotKey with
+  // "All components"); collapse anything but word chars/hyphens so the DOM ids and the ARIA
+  // references that point at them stay valid.
+  const fieldId = $derived(id.replace(/[^\w-]+/g, "-"))
+  const activeOptionId = $derived(open ? `${fieldId}-option-${activeIndex}` : undefined)
   const renderInline = (tex: string) =>
     katex.renderToString(tex, { displayMode: false, throwOnError: false })
 
@@ -125,7 +130,7 @@
     role="combobox"
     aria-label={ariaLabel}
     aria-expanded={open}
-    aria-controls={`${id}-listbox`}
+    aria-controls={`${fieldId}-listbox`}
     aria-activedescendant={activeOptionId}
     {disabled}
     onclick={() => (open ? (open = false) : openList())}
@@ -151,15 +156,18 @@
   </button>
   {#if open}
     <div
-      id={`${id}-listbox`}
+      id={`${fieldId}-listbox`}
       class="listbox"
       class:open-above={openAbove}
       role="listbox"
       style:max-height={`${listMaxHeight}px`}
     >
       {#each options as option, index (option.value)}
+        {#if option.group && option.group !== options[index - 1]?.group}
+          <div class="group-label" role="presentation">{option.group}</div>
+        {/if}
         <button
-          id={`${id}-option-${index}`}
+          id={`${fieldId}-option-${index}`}
           type="button"
           role="option"
           tabindex="-1"
@@ -190,7 +198,7 @@
     background: white;
     color: #2a3a33;
     font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: 400;
     text-transform: none;
   }
   .trigger:disabled {
@@ -258,6 +266,14 @@
     top: auto;
     bottom: calc(100% + 0.25rem);
   }
+  .group-label {
+    margin: 0.35rem 0.45rem 0.15rem;
+    color: #769988;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
   .option {
     text-align: left;
     white-space: nowrap;
@@ -267,7 +283,7 @@
     background: transparent;
     color: #2a3a33;
     font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: 400;
     text-transform: none;
   }
   .option:hover,
@@ -288,6 +304,6 @@
   .sizer :global(.katex .text),
   .option :global(.katex .text) {
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-    font-weight: 600;
+    font-weight: 400;
   }
 </style>

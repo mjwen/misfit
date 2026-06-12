@@ -41,7 +41,7 @@ h3 { font-size: 1.35rem; }
 .tabs button.active { background: #17221e; color: white; }
 .tabs button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tabs button small { display: block; font-size: 0.55rem; }
-.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
 .outlier-controls .field { display: flex; gap: 0.45rem; align-items: center; }
 /* Wrap controls + table in one centered block sized to the table, so right-aligned
    controls land on the table's right edge regardless of how wide the table is. */
@@ -63,6 +63,8 @@ h3 { font-size: 1.35rem; }
 .empty { margin-top: 1.5rem; border: 1px solid #c9d2ca; border-radius: 0.75rem; padding: clamp(1.2rem, 3vw, 2.3rem); background: rgba(255,255,255,0.72); }
 .section-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.5fr); gap: 2rem; align-items: end; margin-bottom: 1.4rem; }
 .section-heading p { margin: 0; }
+.detail-link { justify-self: end; border: 1px solid #9eb0a6; border-radius: 999px; padding: 0.72rem 1rem; background: transparent; color: #315140; font-weight: 700; }
+.detail-link:hover { border-color: #315140; background: rgba(204, 223, 211, 0.35); }
 .view-controls { display: grid; gap: 0.7rem; }
 .view-controls p { margin: 0; }
 .findings { display: grid; gap: 0.55rem; }
@@ -81,7 +83,7 @@ h3 { font-size: 1.35rem; }
    are capped and centered so one chart doesn't span the whole canvas. */
 .full-span, .bar-grid > :only-child { grid-column: 1 / -1; width: 100%; max-width: 62rem; margin-inline: auto; }
 .plot-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: flex-end; margin-bottom: 0.75rem; }
-.plot-controls label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+.plot-controls label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
 /* matterviz renders axis labels in a fixed-width container that wraps long text; keep them on one line. */
 .interactive-axis-label .static-label { white-space: nowrap; }
 /* anchor rotated bar tick labels at their end so they hang below-left of the tick, out of the plot. */

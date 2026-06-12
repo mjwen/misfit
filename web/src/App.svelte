@@ -1,6 +1,7 @@
 <script lang="ts">
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
+  import BucketScatterDetails from "./lib/BucketScatterDetails.svelte"
   import ResidualHistogram from "./lib/ResidualHistogram.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
   import OutlierTable from "./lib/OutlierTable.svelte"
@@ -12,6 +13,7 @@
   import {
     availableSpecies,
     availableSubsets,
+    bucketPlotData,
     energyMetricsRows,
     energySpeciesRows,
     energyErrorBuckets,
@@ -22,6 +24,7 @@
     residualData,
     stressMetricsRows,
     type ForceBinBy,
+    type BucketStrategy,
     type PointMeta,
   } from "./lib/adapters"
   import { categoricalPalettes } from "./lib/colorSchemes"
@@ -52,6 +55,7 @@
   let loading = $state(false)
   let dragging = $state(false)
   let activeTab = $state<DashboardTab>("overview")
+  let detailTab = $state<PropertyTab | null>(null)
   let subset = $state("")
   let species = $state("")
   let forceView: ForceView = $state("Magnitude")
@@ -131,6 +135,8 @@
   })
   let energyBucketX = $state<"reference" | "size">("reference")
   let energyBucketCount = $state(8)
+  let detailBucketCount = $state(2)
+  let detailBucketStrategy = $state<BucketStrategy>("width")
   const energyBuckets = $derived(
     payload && activeTab === "energy" ? energyErrorBuckets(payload, energyBucketCount, energyBucketX, subset) : [],
   )
@@ -259,6 +265,12 @@
   const barColors = $derived(
     categoricalPalettes.find((palette) => palette.value === barPalette)?.colors ?? [],
   )
+  const detailGroups = $derived.by(() => {
+    if (!payload || !detailTab) return []
+    const data = plotData(payload, detailTab, forceView, subset, species)
+    // Every tab buckets on the per-point reference value (reference energy / force / stress).
+    return bucketPlotData(data, detailBucketCount, (point) => point.reference, detailBucketStrategy)
+  })
 
   async function handleFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement
@@ -291,6 +303,7 @@
     payload = next
     loadedFile = name
     activeTab = "overview"
+    detailTab = null
     subset = ""
     species = ""
     closeInspector()
@@ -304,6 +317,7 @@
   function activateFinding(tab: DashboardTab, target: Record<string, unknown>) {
     if (tab === "stress" && !stressAvailable) return
     activeTab = tab
+    detailTab = null
     if (target.kind === "species" && typeof target.value === "string") species = target.value
   }
 
@@ -376,7 +390,7 @@
           <button
             class:active={activeTab === tab}
             disabled={tab === "stress" && !stressAvailable}
-            onclick={() => { activeTab = tab as DashboardTab; closeInspector() }}
+            onclick={() => { activeTab = tab as DashboardTab; detailTab = null; closeInspector() }}
           >
             {tab[0].toUpperCase() + tab.slice(1)}
             {#if tab === "stress" && !stressAvailable}<small>No references</small>{/if}
@@ -390,7 +404,41 @@
       </div>
     </section>
 
-    {#if activeTab === "overview"}
+    {#if detailTab}
+      <BucketScatterDetails
+        title={`${detailTab[0].toUpperCase() + detailTab.slice(1)} parity and residuals by bucket`}
+        description={detailTab === "energy"
+          ? "Each pair shows structures within one reference atomic-energy bucket."
+          : detailTab === "forces"
+            ? `Each pair shows ${forceView.toLowerCase()} values within one bucket of the selected reference quantity.`
+            : "Each pair shows stress components within one reference-stress bucket."}
+        groups={detailGroups}
+        plotKey={`${detailTab}-bucket-${subset}-${species}-${forceView}`}
+        onback={() => { detailTab = null; closeInspector() }}
+        onselect={selectRecords}
+      >
+        {#snippet controls()}
+          {#if detailTab === "forces"}
+            <label>Quantity<SelectControl id="force-detail-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
+          {/if}
+          <div class="field">
+            <span class="field-label">Split<button type="button" class="help" aria-label="How buckets are split">?<span class="help-tip"><strong>Equal width</strong> divides the total reference-value range into equal intervals, so each bucket covers the same reference-range width. <strong>Equal count</strong> puts approximately the same number of records in each bucket, so the reference-range widths vary.</span></button></span>
+            <SelectControl
+              id="detail-bucket-strategy"
+              ariaLabel="Bucket split strategy"
+              bind:value={detailBucketStrategy}
+              options={[
+                { value: "width", label: "Equal width" },
+                { value: "count", label: "Equal count" },
+              ]}
+            />
+          </div>
+        {/snippet}
+        {#snippet trailingControls()}
+          <NumberSlider label="Buckets" bind:value={detailBucketCount} min={2} max={20} />
+        {/snippet}
+      </BucketScatterDetails>
+    {:else if activeTab === "overview"}
       <MetricCards cards={[
         { label: "Structures", value: payload.provenance.structures_analyzed },
         { label: "Atoms", value: payload.provenance.atoms_analyzed },
@@ -430,6 +478,9 @@
       <section class="section-card">
         <div class="section-heading">
           <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{@html activeData.labelHtml ?? activeData.label}</h2></div>
+          <button class="detail-link" onclick={() => { detailTab = activeTab as PropertyTab; closeInspector() }}>
+            Explore parity and residuals by bucket →
+          </button>
         </div>
         {#if activeTab === "forces" && payload.forces?.auto_note}<p class="auto-note">{payload.forces.auto_note.replaceAll("**", "")}</p>{/if}
         {#key `${activeTab}-${forceView}-${subset}-${species}`}
@@ -481,8 +532,8 @@
                   {#snippet controls()}
                     <label>Quantity<SelectControl id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
                     <label>Bin by<SelectControl id="force-bin-by" bind:value={forceBucketX} options={[{ value: "magnitude", label: "Reference force magnitude", tex: FORCE_REFERENCE_MAGNITUDE_TEX }, ...(forceHasDistance ? [{ value: "distance" as const, label: "Min. neighbor distance" }] : [])]} /></label>
-                    <NumberSlider label="Buckets" bind:value={forceBucketCount} min={8} max={20} />
                     <label>Color<SelectControl id="bar-palette" bind:value={barPalette} options={categoricalPalettes} /></label>
+                    <NumberSlider label="Buckets" bind:value={forceBucketCount} min={8} max={20} />
                   {/snippet}
                 </DiagnosticBars>
               </div>

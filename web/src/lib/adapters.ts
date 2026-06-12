@@ -6,7 +6,7 @@ import {
   type ForceQuantity,
   type ForceView,
 } from "./propertyPresentation"
-import { accStats, addError, bucketize, newAcc, type Accumulator, type BucketRow } from "./stats"
+import { accStats, addError, bucketize, minMax, newAcc, type Accumulator, type BucketRow } from "./stats"
 
 export type { BucketRow } from "./stats"
 export type { ForceQuantity, ForceView } from "./propertyPresentation"
@@ -41,6 +41,68 @@ export interface ResidualData {
   labelHtml?: string
   unit?: string
   values: number[]
+}
+
+export interface BucketPlotGroup {
+  label: string
+  lo: number
+  hi: number
+  count: number
+  data: PlotData
+}
+
+export type BucketStrategy = "width" | "count"
+
+export function bucketPlotData(
+  data: PlotData,
+  count: number,
+  dimension: (point: PointMeta) => number | null | undefined,
+  strategy: BucketStrategy = "width",
+  digits = 2,
+): BucketPlotGroup[] {
+  const points = data.points
+    .map((point) => ({ point, dim: dimension(point) }))
+    .filter((entry): entry is { point: PointMeta; dim: number } => typeof entry.dim === "number" && Number.isFinite(entry.dim))
+  if (!points.length || count < 1) return []
+  if (strategy === "count") {
+    const sorted = points.toSorted((left, right) => left.dim - right.dim)
+    const bucketCount = Math.min(count, sorted.length)
+
+    return Array.from({ length: bucketCount }, (_, bucket) => {
+      const start = Math.floor((sorted.length * bucket) / bucketCount)
+      const end = Math.floor((sorted.length * (bucket + 1)) / bucketCount)
+      const entries = sorted.slice(start, end)
+      const lo = entries[0].dim
+      const hi = entries.at(-1)?.dim ?? lo
+
+      return {
+        label: `[${lo.toFixed(digits)}, ${hi.toFixed(digits)}]`,
+        lo,
+        hi,
+        count: entries.length,
+        data: { ...data, points: entries.map(({ point }) => point) },
+      }
+    })
+  }
+  const [min, max] = minMax(points.map((entry) => entry.dim))
+  const span = max - min || 1
+
+  return Array.from({ length: count }, (_, bucket) => {
+    const lo = min + (span * bucket) / count
+    const hi = min + (span * (bucket + 1)) / count
+    const last = bucket === count - 1
+    const bucketPoints = points
+      .filter(({ dim }) => dim >= lo && (last ? dim <= hi : dim < hi))
+      .map(({ point }) => point)
+
+    return {
+      label: `[${lo.toFixed(digits)}, ${hi.toFixed(digits)}${last ? "]" : ")"}`,
+      lo,
+      hi,
+      count: bucketPoints.length,
+      data: { ...data, points: bucketPoints },
+    }
+  }).filter((group) => group.count > 0)
 }
 
 export function plotData(

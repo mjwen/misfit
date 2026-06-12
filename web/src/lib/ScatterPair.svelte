@@ -11,16 +11,22 @@
     plotKey,
     onselect,
     controls,
+    showColorControls = true,
+    height = 470,
+    scheme = $bindable("interpolateMagma"),
+    scale = $bindable<ColorScale>("log"),
   }: {
     data: PlotData
     plotKey: string
     onselect: (title: string, records: PointMeta[]) => void
     controls?: Snippet
+    showColorControls?: boolean
+    height?: number
+    scheme?: string
+    scale?: ColorScale
   } = $props()
   let parityRenderMode: "density" | "points" = $state("density")
   let residualRenderMode: "density" | "points" = $state("density")
-  let scheme = $state("interpolateMagma")
-  let scale = $state<ColorScale>("log")
   // Lighter, thinner gridlines than matterviz's default (matches the bar charts).
   const gridStyle = { stroke: "#c2ccc3", "stroke-width": 0.8, "stroke-dasharray": "3" }
 
@@ -91,7 +97,7 @@
 
 <div class="plot-controls">
   {@render controls?.()}
-  <ColorBarControls bind:scheme bind:scale idPrefix="scatter" />
+  {#if showColorControls}<ColorBarControls bind:scheme bind:scale idPrefix={plotKey} />{/if}
 </div>
 <div class="plot-pair">
   <article class="plot-panel">
@@ -106,7 +112,7 @@
       on_point_click={selectPoint}
       on_density_zoom={(payload) => selectBin(payload)}
       fullscreen_toggle={true}
-      style="height: 470px"
+      style={`height: ${height}px`}
     />
   </article>
   <article class="plot-panel">
@@ -121,7 +127,7 @@
       on_point_click={selectPoint}
       on_density_zoom={(payload) => selectBin(payload, true)}
       fullscreen_toggle={true}
-      style="height: 470px"
+      style={`height: ${height}px`}
     />
   </article>
 </div>

@@ -29,5 +29,12 @@
 </label>
 <label>
   Color
-  <SelectControl id={`${idPrefix}-scheme`} bind:value={scheme} options={[...sequentialSchemes, ...divergingSchemes]} />
+  <SelectControl
+    id={`${idPrefix}-scheme`}
+    bind:value={scheme}
+    options={[
+      ...sequentialSchemes.map((option) => ({ ...option, group: "Sequential" })),
+      ...divergingSchemes.map((option) => ({ ...option, group: "Diverging" })),
+    ]}
+  />
 </label>
