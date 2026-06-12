@@ -1,14 +1,17 @@
 <script lang="ts">
   import { divergingSchemes, sequentialSchemes, type ColorScale } from "./colorSchemes"
+  import SelectControl from "./SelectControl.svelte"
 
   let {
     scheme = $bindable("interpolateMagma"),
     scale = $bindable("log"),
     logDisabled = false,
+    idPrefix = "color-bar",
   }: {
     scheme?: string
     scale?: ColorScale
     logDisabled?: boolean
+    idPrefix?: string
   } = $props()
 
   // Log scale is meaningless for signed data; fall back to linear when disabled.
@@ -19,19 +22,12 @@
 
 <label>
   Scale
-  <select bind:value={scale} disabled={logDisabled}>
-    <option value="linear">Linear</option>
-    <option value="log">Log</option>
-  </select>
+  <SelectControl id={`${idPrefix}-scale`} bind:value={scale} disabled={logDisabled} options={[
+    { value: "linear", label: "Linear" },
+    { value: "log", label: "Log" },
+  ]} />
 </label>
 <label>
   Color
-  <select bind:value={scheme}>
-    <optgroup label="Sequential">
-      {#each sequentialSchemes as option}<option value={option.value}>{option.label}</option>{/each}
-    </optgroup>
-    <optgroup label="Diverging">
-      {#each divergingSchemes as option}<option value={option.value}>{option.label}</option>{/each}
-    </optgroup>
-  </select>
+  <SelectControl id={`${idPrefix}-scheme`} bind:value={scheme} options={[...sequentialSchemes, ...divergingSchemes]} />
 </label>

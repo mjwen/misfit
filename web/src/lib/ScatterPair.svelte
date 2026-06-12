@@ -91,7 +91,7 @@
 
 <div class="plot-controls">
   {@render controls?.()}
-  <ColorBarControls bind:scheme bind:scale />
+  <ColorBarControls bind:scheme bind:scale idPrefix="scatter" />
 </div>
 <div class="plot-pair">
   <article class="plot-panel">
@@ -114,7 +114,7 @@
     <BinnedScatterPlot
       series={residualSeries}
       x_axis={{ label: referenceLabel, unit: data.unit, grid_style: gridStyle }}
-      y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange, grid_style: gridStyle }}
+      y_axis={{ label: data.residualLabelHtml ?? "Prediction − reference", unit: data.unit, range: residualRange, grid_style: gridStyle }}
       density={{ bin_px: 9, color_scale: { type: scale, scheme }, color_bar: null, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: 0, x2: range[1], y2: 0, color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={residualRenderMode}

@@ -1,12 +1,25 @@
-<script lang="ts" generics="T extends string">
-  // A small listbox that mirrors a native <select> but renders KaTeX option labels, so
-  // component quantities (e.g. F_x) read the same here as in the metrics-summary table.
-  // Native <option> elements can host only plain text, hence the custom popup.
+<script lang="ts" generics="T extends string | number">
+  // Shared dashboard listbox. Unlike a native select, it can render KaTeX labels while
+  // keeping the same appearance and keyboard behavior for every dashboard control.
   import katex from "katex"
 
-  type Option = { value: T; label: string; tex?: string }
+  type SelectOption<T extends string | number> = {
+    value: T
+    label: string
+    tex?: string
+  }
 
-  let { id, value = $bindable(), options }: { id: string; value: T; options: Option[] } = $props()
+  let {
+    id,
+    value = $bindable(),
+    options,
+    disabled = false,
+  }: {
+    id: string
+    value: T
+    options: readonly SelectOption<T>[]
+    disabled?: boolean
+  } = $props()
 
   let open = $state(false)
   let activeIndex = $state(0)
@@ -14,17 +27,27 @@
   let typeaheadTimer: ReturnType<typeof setTimeout> | undefined
   let root: HTMLDivElement
   let trigger: HTMLButtonElement | undefined
+  let openAbove = $state(false)
+  let listMaxHeight = $state(320)
   const selected = $derived(options.find((option) => option.value === value) ?? options[0])
   const activeOptionId = $derived(open ? `${id}-option-${activeIndex}` : undefined)
   const renderInline = (tex: string) =>
     katex.renderToString(tex, { displayMode: false, throwOnError: false })
 
   function openList() {
+    if (disabled) return
     activeIndex = Math.max(options.findIndex((option) => option.value === value), 0)
+    const rect = trigger?.getBoundingClientRect()
+    if (rect) {
+      const below = window.innerHeight - rect.bottom - 8
+      const above = rect.top - 8
+      openAbove = below < 180 && above > below
+      listMaxHeight = Math.max(96, Math.min(320, openAbove ? above : below))
+    }
     open = true
   }
 
-  function choose(option: Option) {
+  function choose(option: SelectOption<T>) {
     value = option.value
     open = false
     trigger?.focus()
@@ -43,6 +66,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (disabled) return
     switch (event.key) {
       case "Escape":
         open = false
@@ -85,7 +109,7 @@
   }}
 />
 <div
-  class="quantity-select"
+  class="select-control"
   bind:this={root}
   onfocusout={(event) => {
     if (!root.contains(event.relatedTarget as Node)) open = false
@@ -99,6 +123,7 @@
     aria-expanded={open}
     aria-controls={`${id}-listbox`}
     aria-activedescendant={activeOptionId}
+    {disabled}
     onclick={() => (open ? (open = false) : openList())}
     onkeydown={onKeydown}
   >
@@ -121,7 +146,13 @@
     </svg>
   </button>
   {#if open}
-    <div id={`${id}-listbox`} class="listbox" role="listbox" aria-label="Quantity options">
+    <div
+      id={`${id}-listbox`}
+      class="listbox"
+      class:open-above={openAbove}
+      role="listbox"
+      style:max-height={`${listMaxHeight}px`}
+    >
       {#each options as option, index (option.value)}
         <button
           id={`${id}-option-${index}`}
@@ -141,11 +172,10 @@
 </div>
 
 <style>
-  .quantity-select {
+  .select-control {
     position: relative;
     display: inline-flex;
   }
-  /* Match the native <select> styling in styles.css so the two read alike. */
   .trigger {
     display: inline-flex;
     align-items: center;
@@ -158,6 +188,10 @@
     font-size: 0.8rem;
     font-weight: 600;
     text-transform: none;
+  }
+  .trigger:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
   .trigger:hover {
     border-color: #aab5ae;
@@ -189,7 +223,7 @@
   .sizer-row {
     white-space: nowrap;
   }
-  /* Chevron matching the one applied to native <select> in styles.css. */
+  /* Shared compact chevron for every dashboard selector. */
   .caret {
     flex: none;
     width: 0.62rem;
@@ -207,6 +241,7 @@
     left: 0;
     z-index: 30;
     min-width: 100%;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     padding: 0.25rem;
@@ -214,6 +249,10 @@
     border: 1px solid #cdd6ce;
     border-radius: 0.45rem;
     box-shadow: 0 6px 20px rgba(26, 41, 33, 0.16);
+  }
+  .listbox.open-above {
+    top: auto;
+    bottom: calc(100% + 0.25rem);
   }
   .option {
     text-align: left;
@@ -236,5 +275,15 @@
   .sizer :global(.katex),
   .option :global(.katex) {
     font-size: 1em;
+  }
+  /* Words typeset via \text{} default to KaTeX's serif font; restate the app's sans-serif
+     stack so they match the surrounding label (e.g. "Reference" next to the math E_a).
+     `inherit` is useless here — it resolves to the enclosing .katex (already KaTeX_Main),
+     so the family must be named explicitly. */
+  .current :global(.katex .text),
+  .sizer :global(.katex .text),
+  .option :global(.katex .text) {
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    font-weight: 600;
   }
 </style>

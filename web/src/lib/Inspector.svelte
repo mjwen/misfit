@@ -5,8 +5,11 @@
   import type { ElementSymbol } from "matterviz/element"
   import { calc_lattice_params, create_cart_to_frac, det_3x3 } from "matterviz/math"
   import type { Matrix3x3, Vec3 } from "matterviz/math"
+  import katex from "katex"
   import type { PointMeta } from "./adapters"
   import type { AnalysisPayload } from "./payload"
+  import { recordLabelTex, recordValueTex } from "./propertyPresentation"
+  import SelectControl from "./SelectControl.svelte"
 
   let {
     payload,
@@ -38,6 +41,16 @@
   const symbols = new Map(element_data.map((element) => [element.number, element.symbol]))
   const lattice = $derived(createLattice(raw?.cell, raw?.pbc))
   const vectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
+  const renderRecordLabel = (key: string) => {
+    if (key === "component" && selected?.atom !== undefined) return "Quantity"
+    const tex = selected ? recordLabelTex(selected, key) : undefined
+
+    return tex
+      ? katex.renderToString(tex, { displayMode: false, throwOnError: false })
+      : key.replaceAll("_", " ")
+  }
+  const componentValueTex = (key: string, value: unknown) =>
+    selected && value !== undefined ? recordValueTex(selected, key) : undefined
 
   // Explicit per-layer colors so each arrow matches its (same-colored) checkbox label.
   // vector_uniform_thickness keeps every arrow the same radius (only length encodes
@@ -129,10 +142,10 @@
   {#if structure}
     {#if vectorsAvailable}
       <div class="plot-controls">
-        <label>Atomic vector<select bind:value={vectorType}>
-          <option value="none">None</option>
-          <option value="forces">Forces</option>
-        </select></label>
+        <label>Atomic vector<SelectControl id="atomic-vector" bind:value={vectorType} options={[
+          { value: "none", label: "None" },
+          { value: "forces", label: "Forces" },
+        ]} /></label>
         {#if vectorType !== "none"}
           <label style="color:{REFERENCE_COLOR}; accent-color:{REFERENCE_COLOR}"><input type="checkbox" bind:checked={showReference} /> Reference</label>
           <label style="color:{PREDICTED_COLOR}; accent-color:{PREDICTED_COLOR}"><input type="checkbox" bind:checked={showPredicted} /> Predicted</label>
@@ -154,8 +167,15 @@
   {#if selected}
     <dl>
       {#each Object.entries(selected) as [key, value]}
+        {@const valueTex = componentValueTex(key, value)}
         {#if value !== undefined && value !== null}
-          <dt>{key.replaceAll("_", " ")}</dt><dd>{typeof value === "number" ? value.toPrecision(5) : value}</dd>
+          <dt>{@html renderRecordLabel(key)}</dt><dd>
+            {#if valueTex}
+              {@html katex.renderToString(valueTex, { displayMode: false, throwOnError: false })}
+            {:else}
+              {typeof value === "number" ? value.toPrecision(5) : value}
+            {/if}
+          </dd>
         {/if}
       {/each}
     </dl>

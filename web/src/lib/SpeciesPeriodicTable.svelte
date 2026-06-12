@@ -2,6 +2,7 @@
   import { PeriodicTable } from "matterviz/periodic-table"
   import type { ChemicalElement, ElementSymbol } from "matterviz/element"
   import ColorBarControls from "./ColorBarControls.svelte"
+  import SelectControl from "./SelectControl.svelte"
   import { type ColorScale } from "./colorSchemes"
 
   let {
@@ -76,14 +77,14 @@
 <div class="plot-controls">
   <label>
     Metric
-    <select bind:value={metric}>
-      <option value="mae">MAE</option>
-      <option value="rmse">RMSE</option>
-      <option value="mbe">MBE</option>
-      <option value="count">Count</option>
-    </select>
+    <SelectControl id="species-metric" bind:value={metric} options={[
+      { value: "mae", label: "MAE" },
+      { value: "rmse", label: "RMSE" },
+      { value: "mbe", label: "MBE" },
+      { value: "count", label: "Count" },
+    ]} />
   </label>
-  <ColorBarControls bind:scheme bind:scale logDisabled={metric === "mbe"} />
+  <ColorBarControls bind:scheme bind:scale logDisabled={metric === "mbe"} idPrefix="species" />
 </div>
 <article class="bar-panel">
   <h3>{title}</h3>

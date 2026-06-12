@@ -1,9 +1,9 @@
 import type { AnalysisPayload, DashboardTab } from "./payload"
+import { ENERGY, FORCE_VIEWS, type ForceQuantity, type ForceView } from "./propertyPresentation"
 import { accStats, addError, bucketize, newAcc, type Accumulator, type BucketRow } from "./stats"
 
 export type { BucketRow } from "./stats"
-
-export type ForceView = "Magnitude" | "All components" | "Fx" | "Fy" | "Fz"
+export type { ForceQuantity, ForceView } from "./propertyPresentation"
 
 export interface PointMeta {
   [key: string]: unknown
@@ -25,6 +25,7 @@ export interface PlotData {
   // matterviz sanitizes axis labels and allows <sub>/<i> (but strips KaTeX), so this is
   // plain HTML rather than TeX. Falls back to `label` where absent.
   labelHtml?: string
+  residualLabelHtml?: string
   unit?: string
   points: PointMeta[]
 }
@@ -64,7 +65,7 @@ export function availableSpecies(payload: AnalysisPayload): string[] {
 
 function energyData(payload: AnalysisPayload, subset: string, species: string): PlotData {
   const plots = payload.energy?.plots
-  if (!plots) return { label: "Energy per atom", unit: payload.units?.energy_per_atom, points: [] }
+  if (!plots) return { label: ENERGY.label, labelHtml: ENERGY.axisLabel, residualLabelHtml: ENERGY.residualAxisLabel, unit: payload.units?.energy_per_atom, points: [] }
   const points = plots.ref_per_atom.map((reference, index) => ({
     structure: plots.structures?.[index] ?? index,
     subset: plots.subsets?.[index],
@@ -75,7 +76,9 @@ function energyData(payload: AnalysisPayload, subset: string, species: string): 
   }))
 
   return {
-    label: "Energy per atom",
+    label: ENERGY.label,
+    labelHtml: ENERGY.axisLabel,
+    residualLabelHtml: ENERGY.residualAxisLabel,
     unit: payload.units?.energy_per_atom,
     points: points
       .filter((point) => (!subset || point.subset === subset) && (!species || point.speciesList.includes(species)))
@@ -97,6 +100,12 @@ function forceData(
     components.map((component) => {
       const reference = component < 0 ? plots.ref_magnitude[index] : referenceRow[component]
       const prediction = component < 0 ? plots.pred_magnitude[index] : plots.pred[index][component]
+      const decomp = decomposeForceError(
+        referenceRow,
+        plots.pred[index],
+        plots.ref_magnitude[index],
+        plots.pred_magnitude[index],
+      )
 
       return {
         structure: plots.structures?.[index] ?? index,
@@ -108,23 +117,28 @@ function forceData(
         reference,
         prediction,
         residual: prediction - reference,
+        magnitude_reference: plots.ref_magnitude[index],
+        magnitude_prediction: plots.pred_magnitude[index],
+        magnitude_residual: plots.pred_magnitude[index] - plots.ref_magnitude[index],
+        fx_reference: referenceRow[0],
+        fx_prediction: plots.pred[index][0],
+        fx_residual: decomp.error[0],
+        fy_reference: referenceRow[1],
+        fy_prediction: plots.pred[index][1],
+        fy_residual: decomp.error[1],
+        fz_reference: referenceRow[2],
+        fz_prediction: plots.pred[index][2],
+        fz_residual: decomp.error[2],
+        parallel: decomp.parallel,
+        perpendicular: decomp.perpendicular,
+        angle: decomp.angle,
       }
     }),
   )
 
   return {
-    label:
-      view === "Magnitude"
-        ? "Force magnitude"
-        : view === "All components"
-          ? "Force components"
-          : `Force ${view[1]}-component`,
-    // Quantity name as it appears in the metrics table: words stay plain; the Cartesian
-    // components render F with a subscript (e.g. F_x).
-    labelHtml:
-      view === "Magnitude" || view === "All components"
-        ? view
-        : `<i>F<sub>${view[1]}</sub></i>`,
+    label: FORCE_VIEWS.find((option) => option.value === view)?.label ?? "Force",
+    labelHtml: FORCE_VIEWS.find((option) => option.value === view)?.axisLabel,
     unit: payload.units?.force,
     points: points.filter((point) => (!subset || point.subset === subset) && (!species || point.species === species)),
   }
@@ -161,50 +175,6 @@ function stressData(payload: AnalysisPayload, subset: string, species: string): 
 // Selectable force-error quantity for the breakdown plots. `signed` controls whether
 // a signed bias is meaningful; `unit` distinguishes force-unit quantities from angle.
 // Labels mirror the rows of the force metrics table.
-export type ForceQuantity =
-  | "magnitude"
-  | "components"
-  | "fx"
-  | "fy"
-  | "fz"
-  | "parallel"
-  | "perpendicular"
-  | "angle"
-
-// Three representations of each quantity name, so every surface shows the same thing as
-// the metrics-summary table:
-//   • label    — plain text, for places that can only hold text (the inspector, a11y).
-//   • tex       — KaTeX, for the QuantitySelect dropdown (renders identically to the table).
-//   • axisLabel — lightweight HTML, for the matterviz plot y-axis (its sanitizer allows
-//     <sub>/<i> but strips KaTeX), an approximation of the same F_x/F_y/F_z typesetting.
-export const FORCE_QUANTITIES: {
-  value: ForceQuantity
-  label: string
-  tex?: string
-  axisLabel?: string
-  signed: boolean
-  unit: "force" | "deg"
-}[] = [
-  { value: "magnitude", label: "Magnitude", signed: true, unit: "force" },
-  { value: "components", label: "All components", signed: true, unit: "force" },
-  { value: "fx", label: "Fx", tex: String.raw`F_x`, axisLabel: "<i>F<sub>x</sub></i>", signed: true, unit: "force" },
-  { value: "fy", label: "Fy", tex: String.raw`F_y`, axisLabel: "<i>F<sub>y</sub></i>", signed: true, unit: "force" },
-  { value: "fz", label: "Fz", tex: String.raw`F_z`, axisLabel: "<i>F<sub>z</sub></i>", signed: true, unit: "force" },
-  { value: "parallel", label: "Parallel", signed: true, unit: "force" },
-  { value: "perpendicular", label: "Perpendicular", signed: false, unit: "force" },
-  { value: "angle", label: "Angle", signed: false, unit: "deg" },
-]
-
-// Quantities offered by the parity/scatter view (no parallel/perpendicular/angle there).
-// Same naming and KaTeX as the bar-plot quantities and the metrics table above.
-export const FORCE_VIEWS: { value: ForceView; label: string; tex?: string }[] = [
-  { value: "Magnitude", label: "Magnitude" },
-  { value: "All components", label: "All components" },
-  { value: "Fx", label: "Fx", tex: String.raw`F_x` },
-  { value: "Fy", label: "Fy", tex: String.raw`F_y` },
-  { value: "Fz", label: "Fz", tex: String.raw`F_z` },
-]
-
 const EPS = 1e-9
 
 const isFiniteVec = (vec: number[]) => vec.every((value) => Number.isFinite(value))
@@ -332,7 +302,7 @@ export function forceMetricsRows(payload: AnalysisPayload): MetricRow[] {
   ]
 }
 
-// MAE, RMSE and signed bias of energy per atom (a single quantity).
+// MAE, RMSE and signed bias of atomic energy E_a (a single quantity).
 export function energyMetricsRows(payload: AnalysisPayload): MetricRow[] {
   const plots = payload.energy?.plots
   if (!plots?.ref_per_atom?.length) return []

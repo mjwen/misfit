@@ -36,25 +36,24 @@
   const renderInline = (tex: string) =>
     katex.renderToString(tex, { displayMode: false, throwOnError: false })
 
-  // Definitions for the three columns, shown on hover of the info icon. Each column
-  // aggregates the predicted vs reference values (yᵢ, ŷᵢ) of the row quantity over N
-  // samples. The quantity is defined per row (via the rowDefs prop), since it is
-  // context-dependent (a force magnitude vs a stress component vs an energy per atom).
-  const SAMPLE_LEGEND = String.raw`y_i\text{: predicted} \quad \hat{y}_i\text{: reference} \quad N\text{: samples}`
+  // Definitions for the three columns, shown on hover of the info icon. Each row defines
+  // its per-sample error Δyᵢ; for ordinary observables this is predicted minus reference,
+  // while intrinsically error-valued rows define Δyᵢ directly.
+  const SAMPLE_LEGEND = String.raw`\Delta y_i = y_i - \hat{y}_i \quad y_i\text{: predicted} \quad \hat{y}_i\text{: reference} \quad N\text{: samples}`
   const metricDefs: Record<string, MetricDef> = {
     MAE: {
       text: "Mean absolute error — average absolute deviation of predicted from reference. Always ≥ 0; lower is better.",
-      tex: String.raw`\mathrm{MAE} = \frac{1}{N}\sum_{i=1}^{N} \lvert y_i - \hat{y}_i \rvert`,
+      tex: String.raw`\mathrm{MAE} = \frac{1}{N}\sum_{i=1}^{N} \lvert \Delta y_i \rvert = \frac{1}{N}\sum_{i=1}^{N} \lvert y_i - \hat{y}_i \rvert`,
       legend: SAMPLE_LEGEND,
     },
     RMSE: {
       text: "Root-mean-square error — penalizes large errors more heavily than MAE.",
-      tex: String.raw`\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)^2}`,
+      tex: String.raw`\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \Delta y_i^2} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)^2}`,
       legend: SAMPLE_LEGEND,
     },
     MBE: {
       text: "Mean bias error — positive: the model over-predicts; negative: it under-predicts; near zero: no systematic offset.",
-      tex: String.raw`\mathrm{MBE} = \frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)`,
+      tex: String.raw`\mathrm{MBE} = \frac{1}{N}\sum_{i=1}^{N} \Delta y_i = \frac{1}{N}\sum_{i=1}^{N} \left(y_i - \hat{y}_i\right)`,
       legend: SAMPLE_LEGEND,
     },
   }

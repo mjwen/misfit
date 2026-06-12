@@ -2,7 +2,8 @@
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
-  import QuantitySelect from "./lib/QuantitySelect.svelte"
+  import OutlierTable from "./lib/OutlierTable.svelte"
+  import SelectControl from "./lib/SelectControl.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
   import MetricsTable, { type MetricDef } from "./lib/MetricsTable.svelte"
@@ -17,22 +18,28 @@
     forceMetricsRows,
     plotData,
     stressMetricsRows,
-    FORCE_QUANTITIES,
-    FORCE_VIEWS,
     type ForceBinBy,
-    type ForceQuantity,
-    type ForceView,
     type PointMeta,
   } from "./lib/adapters"
   import { categoricalPalettes } from "./lib/colorSchemes"
   import {
     createDemoPayload,
-    formatMetric,
     metricValue,
     readPayload,
     type AnalysisPayload,
     type DashboardTab,
   } from "./lib/payload"
+  import {
+    ENERGY,
+    FORCE_REFERENCE_MAGNITUDE_TEX,
+    FORCE_QUANTITIES,
+    FORCE_METRIC_ROW_TEX,
+    FORCE_VIEWS,
+    outlierColumns,
+    type ForceQuantity,
+    type ForceView,
+    type PropertyTab,
+  } from "./lib/propertyPresentation"
 
   let payload = $state<AnalysisPayload | null>(null)
   let error = $state("")
@@ -45,6 +52,17 @@
   let forceView: ForceView = $state("Magnitude")
   let inspectorTitle = $state("")
   let inspectorRecords: PointMeta[] = $state([])
+  let outlierColumnOrders = $state<Record<PropertyTab, string[]>>({
+    energy: [],
+    forces: [],
+    stress: [],
+  })
+
+  const BUCKET_OPTIONS = [4, 6, 8, 10, 12, 16, 20].map((value) => ({ value, label: String(value) }))
+  const ENERGY_BIN_OPTIONS = [
+    { value: "reference", label: "Reference atomic energy", tex: ENERGY.referenceSelectTex },
+    { value: "size", label: "Structure size" },
+  ] as const
 
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
@@ -52,8 +70,25 @@
   const activeData = $derived(
     payload && activeTab !== "overview" ? plotData(payload, activeTab, forceView, subset, species) : null,
   )
-  const sortedOutliers = $derived(
-    (activeData?.points ?? []).toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual)).slice(0, 20),
+  const sortedOutliers = $derived.by(() => {
+    const sorted = (activeData?.points ?? []).toSorted(
+      (left, right) => Math.abs(right.residual) - Math.abs(left.residual),
+    )
+    if (activeTab !== "forces") return sorted.slice(0, 20)
+    const seen = new Set<string>()
+
+    return sorted
+      .filter((record) => {
+        const key = `${record.structure}:${record.atom}`
+        if (seen.has(key)) return false
+        seen.add(key)
+
+        return true
+      })
+      .slice(0, 20)
+  })
+  const activeOutlierColumns = $derived(
+    activeTab === "overview" ? [] : outlierColumns(activeTab, subsets.length > 0),
   )
   const speciesRows = $derived(
     payload && activeTab === "forces" ? (forceSpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
@@ -100,13 +135,12 @@
   // Two kinds of rows:
   //  • "Observable" rows define the quantity y being compared; the columns then form
   //    yᵢ − ŷᵢ (predicted − reference) and aggregate it.
-  //  • "Directional" force rows (Parallel/Perpendicular/Angle) are intrinsically error
-  //    measures whose ideal value is ŷ = 0, so yᵢ − ŷᵢ = yᵢ in the column formulas.
-  // e is the force-error vector and F̂_ref the unit reference force, reused across rows.
-  const FORCE_ERR_LEGEND = String.raw`\mathbf{e} = \mathbf{F}_{\text{pred}} - \mathbf{F}_{\text{ref}}, \quad \hat{\mathbf{F}}_{\text{ref}} = \mathbf{F}_{\text{ref}} / \lVert \mathbf{F}_{\text{ref}} \rVert`
+  //  • "Directional" force rows (ΔF∥, ΔF⊥, θ) define the per-sample error Δyᵢ directly.
+  // ΔF is the force-error vector and F̂_ref the unit reference force, reused across rows.
+  const FORCE_ERR_LEGEND = String.raw`\Delta\mathbf{F} = \mathbf{F}_{\text{pred}} - \mathbf{F}_{\text{ref}}, \quad \hat{\mathbf{F}}_{\text{ref}} = \mathbf{F}_{\text{ref}} / \lVert \mathbf{F}_{\text{ref}} \rVert`
   // Schematic of the force-error decomposition relative to the reference-force
-  // direction, shared by the Parallel/Perpendicular/Angle tooltips: the error vector e
-  // splits into a parallel (e∥) and perpendicular (e⊥) part, and θ is the angle between
+  // direction, shared by the directional-error tooltips: the error vector ΔF splits
+  // into parallel and perpendicular parts, and θ is the angle between
   // the predicted and reference force vectors.
   const FORCE_DECOMP_SVG = `<svg viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg" font-family="inherit">
     <g stroke-linecap="round" stroke-linejoin="round" fill="none">
@@ -126,9 +160,9 @@
     <g font-size="11" font-style="italic">
       <text x="92" y="135" fill="#6cc9a8">F<tspan font-size="8" dy="2" font-style="normal">ref</tspan></text>
       <text x="118" y="58" fill="#f0a868">F<tspan font-size="8" dy="2" font-style="normal">pred</tspan></text>
-      <text x="197" y="86" fill="#7fb0e0">e</text>
-      <text x="182" y="135" fill="#e88a9a">e<tspan font-size="8" dy="2" font-style="normal">∥</tspan></text>
-      <text x="210" y="88" fill="#b89ae0">e<tspan font-size="8" dy="2" font-style="normal">⊥</tspan></text>
+      <text x="176" y="86" fill="#7fb0e0">ΔF</text>
+      <text x="182" y="135" fill="#e88a9a">ΔF<tspan font-size="8" dy="2" font-style="normal">∥</tspan></text>
+      <text x="210" y="88" fill="#b89ae0">ΔF<tspan font-size="8" dy="2" font-style="normal">⊥</tspan></text>
       <text x="67" y="112" fill="#c4cec8" font-style="normal">θ</text>
     </g>
   </svg>`
@@ -136,29 +170,34 @@
     Magnitude: {
       text: "Quantity compared: the force magnitude.",
       tex: String.raw`y = \lVert \mathbf{F} \rVert`,
+      labelTex: FORCE_METRIC_ROW_TEX.Magnitude,
     },
     "All components": {
       text: "Quantity compared: a Cartesian force component, pooled over x, y, z of every atom.",
       tex: String.raw`y = F_\alpha, \quad \alpha \in \{x, y, z\}`,
+      labelTex: FORCE_METRIC_ROW_TEX["All components"],
     },
-    Fx: { text: "Quantity compared: the x-component of the force.", tex: String.raw`y = F_x`, labelTex: String.raw`F_x` },
-    Fy: { text: "Quantity compared: the y-component of the force.", tex: String.raw`y = F_y`, labelTex: String.raw`F_y` },
-    Fz: { text: "Quantity compared: the z-component of the force.", tex: String.raw`y = F_z`, labelTex: String.raw`F_z` },
+    Fx: { text: "Quantity compared: the x-component of the force.", tex: String.raw`y = F_x`, labelTex: FORCE_METRIC_ROW_TEX.Fx },
+    Fy: { text: "Quantity compared: the y-component of the force.", tex: String.raw`y = F_y`, labelTex: FORCE_METRIC_ROW_TEX.Fy },
+    Fz: { text: "Quantity compared: the z-component of the force.", tex: String.raw`y = F_z`, labelTex: FORCE_METRIC_ROW_TEX.Fz },
     Parallel: {
-      text: "Signed force-error component along the reference-force direction; its ideal value is ŷ = 0.",
-      tex: String.raw`y = \mathbf{e} \cdot \hat{\mathbf{F}}_{\text{ref}}`,
+      text: "Signed force-error component along the reference-force direction. This quantity is already the per-sample error Δy.",
+      tex: String.raw`\Delta y = \Delta F_{\parallel} = \Delta\mathbf{F} \cdot \hat{\mathbf{F}}_{\text{ref}}`,
+      labelTex: FORCE_METRIC_ROW_TEX.Parallel,
       legend: FORCE_ERR_LEGEND,
       diagram: FORCE_DECOMP_SVG,
     },
     Perpendicular: {
-      text: "Magnitude of the force-error component perpendicular to the reference-force direction; ideal value ŷ = 0. Always ≥ 0, so the MAE/RMSE columns are its mean and root-mean-square and there is no MBE.",
-      tex: String.raw`y = \bigl\lVert \mathbf{e} - (\mathbf{e} \cdot \hat{\mathbf{F}}_{\text{ref}})\,\hat{\mathbf{F}}_{\text{ref}} \bigr\rVert`,
+      text: "Magnitude of the force-error component perpendicular to the reference-force direction. This quantity is already a non-negative per-sample error, so MAE is its mean, RMSE is its root-mean-square, and MBE is omitted.",
+      tex: String.raw`\Delta y = \Delta F_{\perp} = \bigl\lVert \Delta\mathbf{F} - (\Delta\mathbf{F} \cdot \hat{\mathbf{F}}_{\text{ref}})\,\hat{\mathbf{F}}_{\text{ref}} \bigr\rVert`,
+      labelTex: FORCE_METRIC_ROW_TEX.Perpendicular,
       legend: FORCE_ERR_LEGEND,
       diagram: FORCE_DECOMP_SVG,
     },
     Angle: {
-      text: "Angle between the predicted and reference force vectors; ideal value ŷ = 0. Computed only where |F_ref| > 0.1 to avoid noise from near-zero forces. Always ≥ 0, so the MAE/RMSE columns are its mean and root-mean-square and there is no MBE.",
-      tex: String.raw`y = \arccos\!\left( \frac{\mathbf{F}_{\text{pred}} \cdot \mathbf{F}_{\text{ref}}}{\lVert \mathbf{F}_{\text{pred}} \rVert \, \lVert \mathbf{F}_{\text{ref}} \rVert} \right)`,
+      text: "Angle between the predicted and reference force vectors. This quantity is already a non-negative per-sample angular error, so MAE is its mean, RMSE is its root-mean-square, and MBE is omitted. Computed only where ‖F_ref‖ > 0.1.",
+      tex: String.raw`\Delta y = \theta = \arccos\!\left( \frac{\mathbf{F}_{\text{pred}} \cdot \mathbf{F}_{\text{ref}}}{\lVert \mathbf{F}_{\text{pred}} \rVert \, \lVert \mathbf{F}_{\text{ref}} \rVert} \right)`,
+      labelTex: FORCE_METRIC_ROW_TEX.Angle,
       diagram: FORCE_DECOMP_SVG,
     },
   }
@@ -170,8 +209,9 @@
   }
   const ENERGY_ROW_DEFS: Record<string, MetricDef> = {
     "Per atom": {
-      text: "Quantity compared: energy per atom — total energy divided by the number of atoms.",
-      tex: String.raw`y = E / N_{\text{atoms}}`,
+      text: "Quantity compared: atomic energy — total energy divided by the number of atoms.",
+      tex: String.raw`E_a = E / N_{\text{atoms}}`,
+      labelTex: ENERGY.tex,
     },
   }
   const tabMetricsDefs = $derived(
@@ -317,8 +357,8 @@
         {/each}
       </nav>
       <div class="filters">
-        <label>Subset<select bind:value={subset}><option value="">All subsets</option>{#each subsets as value}<option>{value}</option>{/each}</select></label>
-        <label>Species<select bind:value={species}><option value="">All species</option>{#each speciesOptions as value}<option>{value}</option>{/each}</select></label>
+        <label>Subset<SelectControl id="subset-filter" bind:value={subset} options={[{ value: "", label: "All subsets" }, ...subsets.map((value) => ({ value, label: value }))]} /></label>
+        <label>Species<SelectControl id="species-filter" bind:value={species} options={[{ value: "", label: "All species" }, ...speciesOptions.map((value) => ({ value, label: value }))]} /></label>
         {#if subset || species}<button class="text-button" onclick={() => { subset = ""; species = "" }}>Clear filters</button>{/if}
       </div>
     </section>
@@ -327,7 +367,7 @@
       <MetricCards cards={[
         { label: "Structures", value: payload.provenance.structures_analyzed },
         { label: "Atoms", value: payload.provenance.atoms_analyzed },
-        { label: "Energy MAE", value: metricValue(payload.energy?.metrics, "MAE/atom"), unit: payload.units?.energy_per_atom },
+        { label: ENERGY.metricLabel, value: metricValue(payload.energy?.metrics, "MAE/atom"), unit: payload.units?.energy_per_atom },
         { label: "Force MAE", value: metricValue(payload.forces?.metrics, "per-component MAE"), unit: payload.units?.force },
         { label: "Stress MAE", value: metricValue(payload.stress?.metrics, "per-component MAE"), unit: payload.units?.stress },
         { label: "Numerical health", value: (payload.numerical_health?.nan_inf_predicted_forces ?? 0) === 0 ? "Healthy" : "Needs attention" },
@@ -347,7 +387,7 @@
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Dataset and numerical health</p><h2>Interactive breakdowns</h2></div></div>
         <div class="bar-grid">
-          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" seriesDefs={[{ key: "energy_mae_per_atom", label: "Energy MAE/atom" }, { key: "force_mae", label: "Force MAE" }]} colors={barColors} />
+          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" seriesDefs={[{ key: "energy_mae_per_atom", label: ENERGY.metricLabel }, { key: "force_mae", label: "Force MAE" }]} colors={barColors} />
           <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" seriesDefs={[{ key: "force_mae", label: "Force MAE" }]} colors={barColors} />
         </div>
       </section>
@@ -369,7 +409,7 @@
           <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}`} onselect={selectRecords}>
             {#snippet controls()}
               {#if activeTab === "forces"}
-                <label>Quantity<QuantitySelect id="force-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
+                <label>Quantity<SelectControl id="force-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
               {/if}
             {/snippet}
           </ScatterPair>
@@ -385,17 +425,14 @@
               <div class="full-span">
                 <DiagnosticBars
                   title="Error by bucket"
-                  xLabel={energyByReference ? "Reference energy" : "Structure size"}
+                  xLabel={energyByReference ? ENERGY.referenceAxisLabel : "Structure size"}
                   rows={energyBuckets as unknown as Record<string, unknown>[]}
                   labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "mbe", label: "MBE" }]}
-                  yLabel="Energy error per atom" unit={payload.units?.energy_per_atom} colors={barColors}
+                  yLabel={ENERGY.axisLabel} unit={payload.units?.energy_per_atom} colors={barColors}
                 >
                   {#snippet controls()}
-                    <label>Bin by<select bind:value={energyBucketX}>
-                      <option value="reference">Reference energy</option>
-                      <option value="size">Structure size</option>
-                    </select></label>
-                    <label>Buckets<select bind:value={energyBucketCount}>{#each [4, 6, 8, 10, 12, 16, 20] as value}<option {value}>{value}</option>{/each}</select></label>
+                    <label>Bin by<SelectControl id="energy-bin-by" bind:value={energyBucketX} options={ENERGY_BIN_OPTIONS} /></label>
+                    <label>Buckets<SelectControl id="energy-buckets" bind:value={energyBucketCount} options={BUCKET_OPTIONS} /></label>
                   {/snippet}
                 </DiagnosticBars>
               </div>
@@ -404,15 +441,12 @@
               </div>
             {:else if activeTab === "forces"}
               <div class="full-span">
-                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference magnitude"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.axisLabel ?? forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
+                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference ‖F‖"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.axisLabel ?? forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
                   {#snippet controls()}
-                    <label>Quantity<QuantitySelect id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
-                    <label>Bin by<select bind:value={forceBucketX}>
-                      <option value="magnitude">Reference |F|</option>
-                      {#if forceHasDistance}<option value="distance">Min. neighbor distance</option>{/if}
-                    </select></label>
-                    <label>Buckets<select bind:value={forceBucketCount}>{#each [4, 6, 8, 10, 12, 16, 20] as value}<option {value}>{value}</option>{/each}</select></label>
-                    <label>Color<select bind:value={barPalette}>{#each categoricalPalettes as palette}<option value={palette.value}>{palette.label}</option>{/each}</select></label>
+                    <label>Quantity<SelectControl id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
+                    <label>Bin by<SelectControl id="force-bin-by" bind:value={forceBucketX} options={[{ value: "magnitude", label: "Reference force magnitude", tex: FORCE_REFERENCE_MAGNITUDE_TEX }, ...(forceHasDistance ? [{ value: "distance" as const, label: "Min. neighbor distance" }] : [])]} /></label>
+                    <label>Buckets<SelectControl id="force-buckets" bind:value={forceBucketCount} options={BUCKET_OPTIONS} /></label>
+                    <label>Color<SelectControl id="bar-palette" bind:value={barPalette} options={categoricalPalettes} /></label>
                   {/snippet}
                 </DiagnosticBars>
               </div>
@@ -428,18 +462,13 @@
 
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Highest absolute residuals</h2></div></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Structure</th><th>Atom</th><th>Species</th><th>Component</th><th>Reference</th><th>Residual</th></tr></thead>
-            <tbody>
-              {#each sortedOutliers as record}
-                <tr onclick={() => selectRecords("Selected outlier", [record])}>
-                  <td>{record.structure}</td><td>{record.atom ?? "—"}</td><td>{record.species ?? "—"}</td><td>{record.component ?? "—"}</td><td>{formatMetric(record.reference)}</td><td>{formatMetric(record.residual)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <OutlierTable
+          property={activeTab as PropertyTab}
+          records={sortedOutliers}
+          columns={activeOutlierColumns}
+          bind:orders={outlierColumnOrders}
+          onselect={(record) => selectRecords("Selected outlier", [record])}
+        />
       </section>
     {/if}
   {:else}
