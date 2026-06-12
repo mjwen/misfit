@@ -1,5 +1,11 @@
 import type { AnalysisPayload, DashboardTab } from "./payload"
-import { ENERGY, FORCE_VIEWS, type ForceQuantity, type ForceView } from "./propertyPresentation"
+import {
+  ENERGY,
+  FORCE_RESIDUAL_QUANTITIES,
+  FORCE_VIEWS,
+  type ForceQuantity,
+  type ForceView,
+} from "./propertyPresentation"
 import { accStats, addError, bucketize, newAcc, type Accumulator, type BucketRow } from "./stats"
 
 export type { BucketRow } from "./stats"
@@ -30,6 +36,13 @@ export interface PlotData {
   points: PointMeta[]
 }
 
+export interface ResidualData {
+  label: string
+  labelHtml?: string
+  unit?: string
+  values: number[]
+}
+
 export function plotData(
   payload: AnalysisPayload,
   tab: Exclude<DashboardTab, "overview">,
@@ -41,6 +54,37 @@ export function plotData(
   if (tab === "forces") return forceData(payload, forceView, subset, species)
 
   return stressData(payload, subset, species)
+}
+
+export function residualData(
+  payload: AnalysisPayload,
+  tab: Exclude<DashboardTab, "overview">,
+  forceQuantity: ForceQuantity,
+  subset: string,
+  species: string,
+): ResidualData {
+  if (tab === "energy") {
+    const data = energyData(payload, subset, species)
+
+    return {
+      label: "Delta atomic energy",
+      labelHtml: ENERGY.residualAxisLabel,
+      unit: data.unit,
+      values: data.points.map((point) => point.residual),
+    }
+  }
+  if (tab === "stress") {
+    const data = stressData(payload, subset, species)
+
+    return {
+      label: "Delta stress component",
+      labelHtml: "Δ stress component",
+      unit: data.unit,
+      values: data.points.map((point) => point.residual),
+    }
+  }
+
+  return forceResidualData(payload, forceQuantity, subset, species)
 }
 
 export function availableSubsets(payload: AnalysisPayload): string[] {
@@ -141,6 +185,38 @@ function forceData(
     labelHtml: FORCE_VIEWS.find((option) => option.value === view)?.axisLabel,
     unit: payload.units?.force,
     points: points.filter((point) => (!subset || point.subset === subset) && (!species || point.species === species)),
+  }
+}
+
+function forceResidualData(
+  payload: AnalysisPayload,
+  quantity: ForceQuantity,
+  subset: string,
+  species: string,
+): ResidualData {
+  const plots = payload.forces?.plots
+  const meta = FORCE_RESIDUAL_QUANTITIES.find((option) => option.value === quantity) ?? FORCE_RESIDUAL_QUANTITIES[0]
+  if (!plots) return { label: meta.label, labelHtml: meta.axisLabel, unit: payload.units?.force, values: [] }
+  const values: number[] = []
+  for (let index = 0; index < plots.ref.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && plots.symbols?.[index] !== species) continue
+    values.push(
+      ...forceQuantityValues(
+        plots.ref[index],
+        plots.pred[index],
+        plots.ref_magnitude[index],
+        plots.pred_magnitude[index],
+        quantity,
+      ),
+    )
+  }
+
+  return {
+    label: meta.label,
+    labelHtml: meta.axisLabel,
+    unit: meta.unit === "deg" ? "deg" : payload.units?.force,
+    values,
   }
 }
 

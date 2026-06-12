@@ -1,6 +1,7 @@
 <script lang="ts">
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
+  import ResidualHistogram from "./lib/ResidualHistogram.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
   import OutlierTable from "./lib/OutlierTable.svelte"
   import SelectControl from "./lib/SelectControl.svelte"
@@ -17,6 +18,7 @@
     forceErrorBuckets,
     forceMetricsRows,
     plotData,
+    residualData,
     stressMetricsRows,
     type ForceBinBy,
     type PointMeta,
@@ -33,6 +35,7 @@
     ENERGY,
     FORCE_REFERENCE_MAGNITUDE_TEX,
     FORCE_QUANTITIES,
+    FORCE_RESIDUAL_QUANTITIES,
     FORCE_METRIC_ROW_TEX,
     FORCE_OUTLIER_QUANTITIES,
     FORCE_VIEWS,
@@ -114,6 +117,7 @@
   )
   let forceBucketCount = $state(8)
   let forceQuantity = $state<ForceQuantity>("magnitude")
+  let forceHistogramQuantity = $state<ForceQuantity>("components")
   let forceBucketX = $state<ForceBinBy>("magnitude")
   let barPalette = $state(categoricalPalettes[0].value)
   // Minimum-neighbor distance is only present when the payload was generated with an
@@ -247,6 +251,11 @@
       : [],
   )
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
+  const histogramData = $derived(
+    payload && activeTab !== "overview"
+      ? residualData(payload, activeTab, forceHistogramQuantity, subset, species)
+      : null,
+  )
   // Shared categorical palette applied to every bar chart in the dashboard.
   const barColors = $derived(
     categoricalPalettes.find((palette) => palette.value === barPalette)?.colors ?? [],
@@ -433,6 +442,15 @@
             {/snippet}
           </ScatterPair>
         {/key}
+        {#if histogramData}
+          <ResidualHistogram data={histogramData}>
+            {#snippet controls()}
+              {#if activeTab === "forces"}
+                <label>Quantity<SelectControl id="force-histogram-quantity" bind:value={forceHistogramQuantity} options={FORCE_RESIDUAL_QUANTITIES} /></label>
+              {/if}
+            {/snippet}
+          </ResidualHistogram>
+        {/if}
       </section>
 
       <section class="section-card">
@@ -489,7 +507,7 @@
                 <SelectControl id="outlier-quantity" ariaLabel="Rank outliers by" bind:value={outlierField} options={FORCE_OUTLIER_QUANTITIES} />
               </div>
               <div class="field">
-                <span class="field-label">Granularity<button type="button" class="help" aria-label="Outlier granularity">?<span class="help-tip">When several atoms in the same configuration are high-error: "Per atom" lists each of them, while "Per structure" keeps only the worst-ranked atom from each configuration.</span></button></span>
+                <span class="field-label">Granularity<button type="button" class="help" aria-label="Outlier granularity">?<span class="help-tip">When several atoms in the same structure are high-error: "Per atom" lists each of them, while "Per structure" keeps only the worst-ranked atom from each structure.</span></button></span>
                 <SelectControl id="outlier-scope" ariaLabel="Outlier granularity" bind:value={outlierScope} options={OUTLIER_SCOPE_OPTIONS} />
               </div>
             {/if}

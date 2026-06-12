@@ -52,6 +52,25 @@ export const FORCE_QUANTITIES: {
   { value: "angle", label: "Force angle", tex: String.raw`\theta`, axisLabel: "θ", signed: false, unit: "deg" },
 ]
 
+// Error-valued forms of the force quantities, shared by plots that display the
+// residual itself rather than the underlying observable.
+export const FORCE_RESIDUAL_QUANTITIES: {
+  value: ForceQuantity
+  label: string
+  tex: string
+  axisLabel: string
+  unit: "force" | "deg"
+}[] = [
+  { value: "magnitude", label: "Delta force magnitude", tex: String.raw`\Delta \lVert \mathbf{F} \rVert`, axisLabel: "Δ‖<b>F</b>‖", unit: "force" },
+  { value: "components", label: "Delta force component", tex: String.raw`\Delta F_\alpha`, axisLabel: "Δ<i>F</i><sub>α</sub>", unit: "force" },
+  { value: "fx", label: "Delta Fx", tex: String.raw`\Delta F_x`, axisLabel: "Δ<i>F<sub>x</sub></i>", unit: "force" },
+  { value: "fy", label: "Delta Fy", tex: String.raw`\Delta F_y`, axisLabel: "Δ<i>F<sub>y</sub></i>", unit: "force" },
+  { value: "fz", label: "Delta Fz", tex: String.raw`\Delta F_z`, axisLabel: "Δ<i>F<sub>z</sub></i>", unit: "force" },
+  { value: "parallel", label: "Delta F parallel", tex: String.raw`\Delta F_{\parallel}`, axisLabel: "Δ<i>F</i><sub>∥</sub>", unit: "force" },
+  { value: "perpendicular", label: "Delta F perpendicular", tex: String.raw`\Delta F_{\perp}`, axisLabel: "Δ<i>F</i><sub>⊥</sub>", unit: "force" },
+  { value: "angle", label: "Force angle", tex: String.raw`\theta`, axisLabel: "θ", unit: "deg" },
+]
+
 export const FORCE_VIEWS: { value: ForceView; label: string; tex: string; axisLabel: string }[] = [
   { value: "Magnitude", label: "Force magnitude", tex: String.raw`\lVert \mathbf{F} \rVert`, axisLabel: "‖<b>F</b>‖" },
   { value: "All components", label: "Force component", tex: String.raw`F_\alpha`, axisLabel: "<i>F</i><sub>α</sub>" },
