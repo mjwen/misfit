@@ -3,7 +3,7 @@ import { accStats, addError, bucketize, newAcc, type Accumulator, type BucketRow
 
 export type { BucketRow } from "./stats"
 
-export type ForceView = "Magnitude" | "All components" | "X component" | "Y component" | "Z component"
+export type ForceView = "Magnitude" | "All components" | "Fx" | "Fy" | "Fz"
 
 export interface PointMeta {
   [key: string]: unknown
@@ -20,6 +20,11 @@ export interface PointMeta {
 
 export interface PlotData {
   label: string
+  // Optional HTML rendering of the quantity name (e.g. "<i>F<sub>x</sub></i>"), used for
+  // the section heading and parity-plot axis labels so they match the metrics table.
+  // matterviz sanitizes axis labels and allows <sub>/<i> (but strips KaTeX), so this is
+  // plain HTML rather than TeX. Falls back to `label` where absent.
+  labelHtml?: string
   unit?: string
   points: PointMeta[]
 }
@@ -86,7 +91,7 @@ function forceData(
 ): PlotData {
   const plots = payload.forces?.plots
   if (!plots) return { label: "Force", unit: payload.units?.force, points: [] }
-  const axisViews = ["X component", "Y component", "Z component"]
+  const axisViews = ["Fx", "Fy", "Fz"]
   const components = view === "All components" ? [0, 1, 2] : view === "Magnitude" ? [-1] : [axisViews.indexOf(view)]
   const points = plots.ref.flatMap((referenceRow, index) =>
     components.map((component) => {
@@ -113,7 +118,13 @@ function forceData(
         ? "Force magnitude"
         : view === "All components"
           ? "Force components"
-          : `Force ${view[0]}`,
+          : `Force ${view[1]}-component`,
+    // Quantity name as it appears in the metrics table: words stay plain; the Cartesian
+    // components render F with a subscript (e.g. F_x).
+    labelHtml:
+      view === "Magnitude" || view === "All components"
+        ? view
+        : `<i>F<sub>${view[1]}</sub></i>`,
     unit: payload.units?.force,
     points: points.filter((point) => (!subset || point.subset === subset) && (!species || point.species === species)),
   }
@@ -160,15 +171,38 @@ export type ForceQuantity =
   | "perpendicular"
   | "angle"
 
-export const FORCE_QUANTITIES: { value: ForceQuantity; label: string; signed: boolean; unit: "force" | "deg" }[] = [
+// Three representations of each quantity name, so every surface shows the same thing as
+// the metrics-summary table:
+//   • label    — plain text, for places that can only hold text (the inspector, a11y).
+//   • tex       — KaTeX, for the QuantitySelect dropdown (renders identically to the table).
+//   • axisLabel — lightweight HTML, for the matterviz plot y-axis (its sanitizer allows
+//     <sub>/<i> but strips KaTeX), an approximation of the same F_x/F_y/F_z typesetting.
+export const FORCE_QUANTITIES: {
+  value: ForceQuantity
+  label: string
+  tex?: string
+  axisLabel?: string
+  signed: boolean
+  unit: "force" | "deg"
+}[] = [
   { value: "magnitude", label: "Magnitude", signed: true, unit: "force" },
   { value: "components", label: "All components", signed: true, unit: "force" },
-  { value: "fx", label: "Fx", signed: true, unit: "force" },
-  { value: "fy", label: "Fy", signed: true, unit: "force" },
-  { value: "fz", label: "Fz", signed: true, unit: "force" },
+  { value: "fx", label: "Fx", tex: String.raw`F_x`, axisLabel: "<i>F<sub>x</sub></i>", signed: true, unit: "force" },
+  { value: "fy", label: "Fy", tex: String.raw`F_y`, axisLabel: "<i>F<sub>y</sub></i>", signed: true, unit: "force" },
+  { value: "fz", label: "Fz", tex: String.raw`F_z`, axisLabel: "<i>F<sub>z</sub></i>", signed: true, unit: "force" },
   { value: "parallel", label: "Parallel", signed: true, unit: "force" },
   { value: "perpendicular", label: "Perpendicular", signed: false, unit: "force" },
   { value: "angle", label: "Angle", signed: false, unit: "deg" },
+]
+
+// Quantities offered by the parity/scatter view (no parallel/perpendicular/angle there).
+// Same naming and KaTeX as the bar-plot quantities and the metrics table above.
+export const FORCE_VIEWS: { value: ForceView; label: string; tex?: string }[] = [
+  { value: "Magnitude", label: "Magnitude" },
+  { value: "All components", label: "All components" },
+  { value: "Fx", label: "Fx", tex: String.raw`F_x` },
+  { value: "Fy", label: "Fy", tex: String.raw`F_y` },
+  { value: "Fz", label: "Fz", tex: String.raw`F_z` },
 ]
 
 const EPS = 1e-9

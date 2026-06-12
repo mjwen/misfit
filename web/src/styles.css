@@ -42,7 +42,8 @@ h3 { font-size: 1.35rem; }
 .tabs button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tabs button small { display: block; font-size: 0.55rem; }
 .filters label, .view-controls label, .bar-title label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
-select { border: 1px solid #cdd6ce; border-radius: 0.4rem; padding: 0.22rem 0.5rem; background: white; color: #2a3a33; font-size: 0.8rem; font-weight: 600; text-transform: none; }
+/* Drop the native arrow for a single chevron shared with the custom QuantitySelect. */
+select { appearance: none; -webkit-appearance: none; border: 1px solid #cdd6ce; border-radius: 0.4rem; padding: 0.22rem 1.45rem 0.22rem 0.55rem; background-color: white; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2366766d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.55rem center; color: #2a3a33; font-size: 0.8rem; font-weight: 600; text-transform: none; }
 select:hover { border-color: #aab5ae; }
 select:focus-visible { outline: 2px solid #769988; outline-offset: 1px; }
 .metric-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin-top: 1.2rem; overflow: hidden; border: 1px solid #c9d2ca; border-radius: 0.75rem; background: #c9d2ca; }

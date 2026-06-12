@@ -2,6 +2,7 @@
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
+  import QuantitySelect from "./lib/QuantitySelect.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
   import MetricsTable, { type MetricDef } from "./lib/MetricsTable.svelte"
@@ -17,6 +18,7 @@
     plotData,
     stressMetricsRows,
     FORCE_QUANTITIES,
+    FORCE_VIEWS,
     type ForceBinBy,
     type ForceQuantity,
     type ForceView,
@@ -360,14 +362,14 @@
       {/if}
       <section class="section-card">
         <div class="section-heading">
-          <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{activeData.label}</h2></div>
+          <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{@html activeData.labelHtml ?? activeData.label}</h2></div>
         </div>
         {#if activeTab === "forces" && payload.forces?.auto_note}<p class="auto-note">{payload.forces.auto_note.replaceAll("**", "")}</p>{/if}
         {#key `${activeTab}-${forceView}-${subset}-${species}`}
           <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}`} onselect={selectRecords}>
             {#snippet controls()}
               {#if activeTab === "forces"}
-                <label>Quantity<select bind:value={forceView}>{#each ["Magnitude", "All components", "X component", "Y component", "Z component"] as value}<option>{value}</option>{/each}</select></label>
+                <label>Quantity<QuantitySelect id="force-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
               {/if}
             {/snippet}
           </ScatterPair>
@@ -402,9 +404,9 @@
               </div>
             {:else if activeTab === "forces"}
               <div class="full-span">
-                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference magnitude"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
+                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference magnitude"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.axisLabel ?? forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
                   {#snippet controls()}
-                    <label>Quantity<select bind:value={forceQuantity}>{#each FORCE_QUANTITIES as q}<option value={q.value}>{q.label}</option>{/each}</select></label>
+                    <label>Quantity<QuantitySelect id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
                     <label>Bin by<select bind:value={forceBucketX}>
                       <option value="magnitude">Reference |F|</option>
                       {#if forceHasDistance}<option value="distance">Min. neighbor distance</option>{/if}

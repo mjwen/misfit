@@ -46,8 +46,20 @@
   ])
   const range = $derived(extent(data.points.flatMap((point) => [point.reference, point.prediction])))
   const residualRange = $derived(extent(data.points.map((point) => point.residual)))
-  // Sentence-case the quantity inside axis labels (e.g. "Reference force magnitude").
-  const axisLabel = $derived(data.label.toLowerCase())
+  // Quantity name inside axis labels. Prefer the table-style HTML name; lowercase it for
+  // the sentence-style "Reference …" label, but leave HTML markup (the subscripted F_x)
+  // untouched so the tag/casing survive. matterviz renders the label in a flex container
+  // that collapses the boundary space before an inline element, so join with a
+  // non-breaking space to keep "Reference F_x" from rendering as "ReferenceF_x".
+  const quantity = $derived(
+    data.labelHtml
+      ? data.labelHtml.includes("<")
+        ? data.labelHtml
+        : data.labelHtml.toLowerCase()
+      : data.label.toLowerCase(),
+  )
+  const referenceLabel = $derived(`Reference\u00a0${quantity}`)
+  const predictedLabel = $derived(`Predicted\u00a0${quantity}`)
 
   function selectPoint(payload: { point: { metadata?: Record<string, unknown> } }) {
     if (payload.point.metadata) onselect("Selected record", [payload.point.metadata as PointMeta])
@@ -86,8 +98,8 @@
     <h3>Parity</h3>
     <BinnedScatterPlot
       {series}
-      x_axis={{ label: `Reference ${axisLabel}`, unit: data.unit, range, grid_style: gridStyle }}
-      y_axis={{ label: `Predicted ${axisLabel}`, unit: data.unit, range, grid_style: gridStyle }}
+      x_axis={{ label: referenceLabel, unit: data.unit, range, grid_style: gridStyle }}
+      y_axis={{ label: predictedLabel, unit: data.unit, range, grid_style: gridStyle }}
       density={{ bin_px: 9, color_scale: { type: scale, scheme }, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: range[0], x2: range[1], y2: range[1], color: "#315140", dash: "6 5", width: 1.5 }] }}
       bind:render_mode={parityRenderMode}
@@ -101,7 +113,7 @@
     <h3>Residual</h3>
     <BinnedScatterPlot
       series={residualSeries}
-      x_axis={{ label: `Reference ${axisLabel}`, unit: data.unit, grid_style: gridStyle }}
+      x_axis={{ label: referenceLabel, unit: data.unit, grid_style: gridStyle }}
       y_axis={{ label: "Prediction − reference", unit: data.unit, range: residualRange, grid_style: gridStyle }}
       density={{ bin_px: 9, color_scale: { type: scale, scheme }, color_bar: null, auto_point_mode: false, bin_click: "zoom" }}
       overlays={{ ref_lines: [{ x1: range[0], y1: 0, x2: range[1], y2: 0, color: "#315140", dash: "6 5", width: 1.5 }] }}
