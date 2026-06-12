@@ -89,6 +89,19 @@ const FORCE_RECORD_TEX: Record<string, string> = {
   angle: String.raw`\theta`,
 }
 
+// Quantities the force outlier table can rank by. Each `value` is the per-atom record
+// field holding that error, so the selector binds straight to the sort key. Only signed/
+// unsigned *errors* belong here (Δ‖F‖, ΔFx…, ΔF∥, ΔF⊥, θ) — not raw component values.
+export const FORCE_OUTLIER_QUANTITIES: { value: string; label: string; tex: string }[] = [
+  { value: "magnitude_residual", label: "Delta force magnitude", tex: FORCE_RECORD_TEX.magnitude_residual },
+  { value: "fx_residual", label: "Delta Fx", tex: FORCE_RECORD_TEX.fx_residual },
+  { value: "fy_residual", label: "Delta Fy", tex: FORCE_RECORD_TEX.fy_residual },
+  { value: "fz_residual", label: "Delta Fz", tex: FORCE_RECORD_TEX.fz_residual },
+  { value: "parallel", label: "Delta F parallel", tex: FORCE_RECORD_TEX.parallel },
+  { value: "perpendicular", label: "Delta F perpendicular", tex: FORCE_RECORD_TEX.perpendicular },
+  { value: "angle", label: "Force angle", tex: FORCE_RECORD_TEX.angle },
+]
+
 const FORCE_COMPONENT_TEX: Record<string, string> = {
   magnitude: String.raw`\lVert \mathbf{F} \rVert`,
   Fx: String.raw`F_x`,

@@ -41,7 +41,18 @@ h3 { font-size: 1.35rem; }
 .tabs button.active { background: #17221e; color: white; }
 .tabs button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tabs button small { display: block; font-size: 0.55rem; }
-.filters label, .view-controls label, .bar-title label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+.outlier-controls .field { display: flex; gap: 0.45rem; align-items: center; }
+/* Wrap controls + table in one centered block sized to the table, so right-aligned
+   controls land on the table's right edge regardless of how wide the table is. */
+.outlier-block { width: fit-content; max-width: 62rem; margin-inline: auto; }
+.outlier-controls { display: flex; gap: 1rem; align-items: center; justify-content: flex-end; margin: -0.6rem 0 1.2rem; }
+/* Small help icon with a hover/focus tooltip for control labels. */
+.help { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 0.95rem; height: 0.95rem; padding: 0; background: transparent; border: 1px solid #b6c2bb; border-radius: 50%; color: #6b7a72; font-size: 0.62rem; font-weight: 700; line-height: 1; cursor: help; text-transform: none; letter-spacing: 0; flex: none; }
+.help:hover, .help:focus-visible { border-color: #769988; color: #2a3a33; outline: none; }
+.help-tip { position: absolute; bottom: calc(100% + 0.55rem); left: 50%; z-index: 30; width: max-content; max-width: 18rem; transform: translateX(-50%); padding: 0.55rem 0.7rem; border-radius: 0.5rem; background: #1f2b26; color: #f2f5ef; font-size: 0.72rem; font-weight: 400; line-height: 1.45; letter-spacing: 0; text-align: left; text-transform: none; white-space: normal; opacity: 0; visibility: hidden; transition: opacity 120ms ease; box-shadow: 0 8px 24px rgba(23, 34, 30, 0.22); }
+.help-tip::after { content: ""; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 5px solid transparent; border-top-color: #1f2b26; }
+.help:hover .help-tip, .help:focus-visible .help-tip { opacity: 1; visibility: visible; }
 .metric-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin-top: 1.2rem; overflow: hidden; border: 1px solid #c9d2ca; border-radius: 0.75rem; background: #c9d2ca; }
 .metric-cards article { display: grid; gap: 0.35rem; padding: 1.1rem; background: rgba(255,255,255,0.8); }
 .metric-cards span, .metric-cards small { color: #65736c; font-size: 0.7rem; text-transform: uppercase; }

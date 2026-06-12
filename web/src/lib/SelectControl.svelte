@@ -14,11 +14,14 @@
     value = $bindable(),
     options,
     disabled = false,
+    ariaLabel,
   }: {
     id: string
     value: T
     options: readonly SelectOption<T>[]
     disabled?: boolean
+    // Accessible name when the control is not wrapped in a <label>.
+    ariaLabel?: string
   } = $props()
 
   let open = $state(false)
@@ -120,6 +123,7 @@
     type="button"
     class="trigger"
     role="combobox"
+    aria-label={ariaLabel}
     aria-expanded={open}
     aria-controls={`${id}-listbox`}
     aria-activedescendant={activeOptionId}

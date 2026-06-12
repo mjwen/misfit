@@ -34,6 +34,7 @@
     FORCE_REFERENCE_MAGNITUDE_TEX,
     FORCE_QUANTITIES,
     FORCE_METRIC_ROW_TEX,
+    FORCE_OUTLIER_QUANTITIES,
     FORCE_VIEWS,
     outlierColumns,
     type ForceQuantity,
@@ -50,6 +51,8 @@
   let subset = $state("")
   let species = $state("")
   let forceView: ForceView = $state("Magnitude")
+  let outlierField = $state(FORCE_OUTLIER_QUANTITIES[0].value)
+  let outlierRowCount = $state(20)
   let inspectorTitle = $state("")
   let inspectorRecords: PointMeta[] = $state([])
   let outlierColumnOrders = $state<Record<PropertyTab, string[]>>({
@@ -63,6 +66,7 @@
     { value: "reference", label: "Reference atomic energy", tex: ENERGY.referenceSelectTex },
     { value: "size", label: "Structure size" },
   ] as const
+  const ROW_OPTIONS = [20, 50, 100].map((value) => ({ value, label: String(value) }))
 
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
@@ -71,21 +75,20 @@
     payload && activeTab !== "overview" ? plotData(payload, activeTab, forceView, subset, species) : null,
   )
   const sortedOutliers = $derived.by(() => {
-    const sorted = (activeData?.points ?? []).toSorted(
-      (left, right) => Math.abs(right.residual) - Math.abs(left.residual),
-    )
-    if (activeTab !== "forces") return sorted.slice(0, 20)
-    const seen = new Set<string>()
+    if (!payload || activeTab === "overview") return []
+    if (activeTab !== "forces") {
+      return (activeData?.points ?? [])
+        .toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
+        .slice(0, outlierRowCount)
+    }
+    // Force outliers are independent of the parity view's quantity: build a stable
+    // one-row-per-atom list (every decomposition field present) and rank by the absolute
+    // value of the separately-selected error quantity.
+    const magnitude = (value: unknown) => Math.abs(typeof value === "number" ? value : NaN) || 0
 
-    return sorted
-      .filter((record) => {
-        const key = `${record.structure}:${record.atom}`
-        if (seen.has(key)) return false
-        seen.add(key)
-
-        return true
-      })
-      .slice(0, 20)
+    return plotData(payload, "forces", "Magnitude", subset, species)
+      .points.toSorted((left, right) => magnitude(right[outlierField]) - magnitude(left[outlierField]))
+      .slice(0, outlierRowCount)
   })
   const activeOutlierColumns = $derived(
     activeTab === "overview" ? [] : outlierColumns(activeTab, subsets.length > 0),
@@ -462,13 +465,24 @@
 
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Highest absolute residuals</h2></div></div>
-        <OutlierTable
-          property={activeTab as PropertyTab}
-          records={sortedOutliers}
-          columns={activeOutlierColumns}
-          bind:orders={outlierColumnOrders}
-          onselect={(record) => selectRecords("Selected outlier", [record])}
-        />
+        <div class="outlier-block">
+          <div class="outlier-controls">
+            {#if activeTab === "forces"}
+              <div class="field">
+                <span class="field-label">Rank by<button type="button" class="help" aria-label="How outliers are ranked">?<span class="help-tip">Outliers are ranked by the absolute value of the selected quantity — the atoms with the largest deviation appear first.</span></button></span>
+                <SelectControl id="outlier-quantity" ariaLabel="Rank outliers by" bind:value={outlierField} options={FORCE_OUTLIER_QUANTITIES} />
+              </div>
+            {/if}
+            <label>Rows<SelectControl id="outlier-rows" bind:value={outlierRowCount} options={ROW_OPTIONS} /></label>
+          </div>
+          <OutlierTable
+            property={activeTab as PropertyTab}
+            records={sortedOutliers}
+            columns={activeOutlierColumns}
+            bind:orders={outlierColumnOrders}
+            onselect={(record) => selectRecords("Selected outlier", [record])}
+          />
+        </div>
       </section>
     {/if}
   {:else}
