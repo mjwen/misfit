@@ -32,7 +32,7 @@
   <button class="back-link" onclick={onback}>← Back to dashboard</button>
   <p class="eyebrow">Detailed diagnosis</p>
   <h2>{title}</h2>
-  <p>{description}</p>
+  <p>{@html description}</p>
   {#if controls || trailingControls}
     <div class="detail-controls">
       {@render controls?.()}

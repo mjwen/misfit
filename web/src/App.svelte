@@ -9,6 +9,7 @@
   import SelectControl from "./lib/SelectControl.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
+  import katex from "katex"
   import MetricsTable, { type MetricDef } from "./lib/MetricsTable.svelte"
   import {
     availableSpecies,
@@ -271,6 +272,16 @@
     // Every tab buckets on the per-point reference value (reference energy / force / stress).
     return bucketPlotData(data, detailBucketCount, (point) => point.reference, detailBucketStrategy)
   })
+  // Detail-view subtitle. For forces the compared quantity is typeset as math (e.g. F_x,
+  // ‖F‖) rather than the raw view name, so it returns HTML rendered with {@html}.
+  const detailDescription = $derived.by(() => {
+    if (detailTab === "energy") return "Each pair shows structures within one reference atomic-energy bucket."
+    if (detailTab === "stress") return "Each pair shows stress components within one reference-stress bucket."
+    const tex = FORCE_VIEWS.find((view) => view.value === forceView)?.tex ?? ""
+    const quantity = katex.renderToString(tex, { displayMode: false, throwOnError: false })
+
+    return `Each pair shows ${quantity} values within one bucket of the selected reference quantity.`
+  })
 
   async function handleFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement
@@ -407,11 +418,7 @@
     {#if detailTab}
       <BucketScatterDetails
         title={`${detailTab[0].toUpperCase() + detailTab.slice(1)} parity and residuals by bucket`}
-        description={detailTab === "energy"
-          ? "Each pair shows structures within one reference atomic-energy bucket."
-          : detailTab === "forces"
-            ? `Each pair shows ${forceView.toLowerCase()} values within one bucket of the selected reference quantity.`
-            : "Each pair shows stress components within one reference-stress bucket."}
+        description={detailDescription}
         groups={detailGroups}
         plotKey={`${detailTab}-bucket-${subset}-${species}-${forceView}`}
         onback={() => { detailTab = null; closeInspector() }}
