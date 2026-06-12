@@ -119,6 +119,7 @@ tbody tr:hover { background: #eef4ef; }
 .inspector dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 1rem; border-top: 1px solid #d7ddd7; }
 .inspector dt, .inspector dd { margin: 0; border-bottom: 1px solid #d7ddd7; padding: 0.65rem 0; }
 .inspector dt { color: #65736c; text-transform: capitalize; }
+.inspector dt.math-label { text-transform: none; }
 .inspector dd { text-align: right; }
 .inspector-records { color: #52635b; line-height: 1.7; }
 .reset-button { width: 100%; margin-top: 1rem; }

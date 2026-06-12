@@ -8,7 +8,7 @@
   import katex from "katex"
   import type { PointMeta } from "./adapters"
   import type { AnalysisPayload } from "./payload"
-  import { recordLabelTex, recordValueTex } from "./propertyPresentation"
+  import { recordLabelTex } from "./propertyPresentation"
   import SelectControl from "./SelectControl.svelte"
 
   let {
@@ -42,15 +42,23 @@
   const lattice = $derived(createLattice(raw?.cell, raw?.pbc))
   const vectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
   const renderRecordLabel = (key: string) => {
-    if (key === "component" && selected?.atom !== undefined) return "Quantity"
     const tex = selected ? recordLabelTex(selected, key) : undefined
 
     return tex
       ? katex.renderToString(tex, { displayMode: false, throwOnError: false })
       : key.replaceAll("_", " ")
   }
-  const componentValueTex = (key: string, value: unknown) =>
-    selected && value !== undefined ? recordValueTex(selected, key) : undefined
+  // A force record carries the view's generic reference/prediction/residual/component as
+  // well as the full per-component decomposition (magnitude_*, fx_*, …). For magnitude-view
+  // records the former just duplicate the magnitude_* rows, so hide them; the decomposition
+  // fields already cover the same information. Energy/stress records have no decomposition,
+  // so their reference/prediction/residual must stay.
+  const HIDDEN_FORCE_KEYS = new Set(["component", "reference", "prediction", "residual"])
+  const entries = $derived(
+    selected
+      ? Object.entries(selected).filter(([key]) => selected.atom === undefined || !HIDDEN_FORCE_KEYS.has(key))
+      : [],
+  )
 
   // Explicit per-layer colors so each arrow matches its (same-colored) checkbox label.
   // vector_uniform_thickness keeps every arrow the same radius (only length encodes
@@ -166,16 +174,9 @@
   {/if}
   {#if selected}
     <dl>
-      {#each Object.entries(selected) as [key, value]}
-        {@const valueTex = componentValueTex(key, value)}
+      {#each entries as [key, value]}
         {#if value !== undefined && value !== null}
-          <dt>{@html renderRecordLabel(key)}</dt><dd>
-            {#if valueTex}
-              {@html katex.renderToString(valueTex, { displayMode: false, throwOnError: false })}
-            {:else}
-              {typeof value === "number" ? value.toPrecision(5) : value}
-            {/if}
-          </dd>
+          <dt class:math-label={Boolean(recordLabelTex(selected, key))}>{@html renderRecordLabel(key)}</dt><dd>{typeof value === "number" ? value.toPrecision(5) : value}</dd>
         {/if}
       {/each}
     </dl>

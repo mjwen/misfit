@@ -102,13 +102,6 @@ export const FORCE_OUTLIER_QUANTITIES: { value: string; label: string; tex: stri
   { value: "angle", label: "Force angle", tex: FORCE_RECORD_TEX.angle },
 ]
 
-const FORCE_COMPONENT_TEX: Record<string, string> = {
-  magnitude: String.raw`\lVert \mathbf{F} \rVert`,
-  Fx: String.raw`F_x`,
-  Fy: String.raw`F_y`,
-  Fz: String.raw`F_z`,
-}
-
 export function outlierColumns(tab: PropertyTab, hasSubset: boolean): OutlierColumn[] {
   const columns: OutlierColumn[] = [
     { key: "structure", label: "Id" },
@@ -146,38 +139,15 @@ export function outlierColumns(tab: PropertyTab, hasSubset: boolean): OutlierCol
 }
 
 export function recordLabelTex(record: Record<string, unknown>, key: string): string | undefined {
-  if (record.atom !== undefined) {
-    if (key === "reference" || key === "prediction" || key === "residual") {
-      return selectedForceQuantityTex(String(record.component ?? ""), key)
-    }
-
-    return FORCE_RECORD_TEX[key]
-  }
+  // Force records (identified by `atom`) label their per-component decomposition fields.
+  if (record.atom !== undefined) return FORCE_RECORD_TEX[key]
+  // Energy records have neither `atom` nor `component`; stress records carry `component`
+  // and fall through to their plain text labels.
   if (record.component === undefined) {
     return { reference: ENERGY.referenceTex, prediction: ENERGY.predictionTex, residual: ENERGY.residualTex }[key]
   }
 
   return undefined
-}
-
-export function recordValueTex(record: Record<string, unknown>, key: string): string | undefined {
-  return key === "component" && record.atom !== undefined
-    ? FORCE_COMPONENT_TEX[String(record.component ?? "")]
-    : undefined
-}
-
-function selectedForceQuantityTex(component: string, key: string): string | undefined {
-  if (!FORCE_COMPONENT_TEX[component]) return undefined
-  if (component === "magnitude") {
-    return {
-      reference: String.raw`\lVert \mathbf{F}_{\mathrm{ref}} \rVert`,
-      prediction: String.raw`\lVert \mathbf{F}_{\mathrm{pred}} \rVert`,
-      residual: String.raw`\Delta \lVert \mathbf{F} \rVert`,
-    }[key]
-  }
-  const axis = component[1].toLowerCase()
-
-  return key === "residual" ? String.raw`\Delta F_${axis}` : String.raw`F_{${axis},\mathrm{${key === "reference" ? "ref" : "pred"}}}`
 }
 
 function forceQuantityTex(value: ForceQuantity): string {
