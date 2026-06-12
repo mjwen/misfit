@@ -275,6 +275,7 @@
   // Detail-view subtitle. For forces the compared quantity is typeset as math (e.g. F_x,
   // ‖F‖) rather than the raw view name, so it returns HTML rendered with {@html}.
   const detailDescription = $derived.by(() => {
+    if (!detailTab) return ""
     if (detailTab === "energy") return "Each pair shows structures within one reference atomic-energy bucket."
     if (detailTab === "stress") return "Each pair shows stress components within one reference-stress bucket."
     const tex = FORCE_VIEWS.find((view) => view.value === forceView)?.tex ?? ""
