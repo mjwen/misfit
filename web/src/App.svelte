@@ -4,6 +4,7 @@
   import ResidualHistogram from "./lib/ResidualHistogram.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
   import OutlierTable from "./lib/OutlierTable.svelte"
+  import NumberSlider from "./lib/NumberSlider.svelte"
   import SelectControl from "./lib/SelectControl.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
@@ -65,12 +66,10 @@
     stress: [],
   })
 
-  const BUCKET_OPTIONS = [4, 6, 8, 10, 12, 16, 20].map((value) => ({ value, label: String(value) }))
   const ENERGY_BIN_OPTIONS = [
     { value: "reference", label: "Reference atomic energy", tex: ENERGY.referenceSelectTex },
     { value: "size", label: "Structure size" },
   ] as const
-  const ROW_OPTIONS = [20, 50, 100].map((value) => ({ value, label: String(value) }))
   const OUTLIER_SCOPE_OPTIONS = [
     { value: "all", label: "Per atom" },
     { value: "structure", label: "Per structure" },
@@ -469,7 +468,7 @@
                 >
                   {#snippet controls()}
                     <label>Bin by<SelectControl id="energy-bin-by" bind:value={energyBucketX} options={ENERGY_BIN_OPTIONS} /></label>
-                    <label>Buckets<SelectControl id="energy-buckets" bind:value={energyBucketCount} options={BUCKET_OPTIONS} /></label>
+                    <NumberSlider label="Buckets" bind:value={energyBucketCount} min={8} max={20} />
                   {/snippet}
                 </DiagnosticBars>
               </div>
@@ -482,7 +481,7 @@
                   {#snippet controls()}
                     <label>Quantity<SelectControl id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
                     <label>Bin by<SelectControl id="force-bin-by" bind:value={forceBucketX} options={[{ value: "magnitude", label: "Reference force magnitude", tex: FORCE_REFERENCE_MAGNITUDE_TEX }, ...(forceHasDistance ? [{ value: "distance" as const, label: "Min. neighbor distance" }] : [])]} /></label>
-                    <label>Buckets<SelectControl id="force-buckets" bind:value={forceBucketCount} options={BUCKET_OPTIONS} /></label>
+                    <NumberSlider label="Buckets" bind:value={forceBucketCount} min={8} max={20} />
                     <label>Color<SelectControl id="bar-palette" bind:value={barPalette} options={categoricalPalettes} /></label>
                   {/snippet}
                 </DiagnosticBars>
@@ -498,7 +497,7 @@
       </section>
 
       <section class="section-card">
-        <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Highest absolute residuals</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Largest errors</h2></div></div>
         <div class="outlier-block">
           <div class="outlier-controls">
             {#if activeTab === "forces"}
@@ -511,7 +510,7 @@
                 <SelectControl id="outlier-scope" ariaLabel="Outlier granularity" bind:value={outlierScope} options={OUTLIER_SCOPE_OPTIONS} />
               </div>
             {/if}
-            <label>Rows<SelectControl id="outlier-rows" bind:value={outlierRowCount} options={ROW_OPTIONS} /></label>
+            <NumberSlider label="Rows" bind:value={outlierRowCount} min={10} max={100} />
           </div>
           <OutlierTable
             property={activeTab as PropertyTab}

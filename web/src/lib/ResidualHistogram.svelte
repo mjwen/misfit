@@ -2,6 +2,7 @@
   import { Histogram } from "matterviz/plot"
   import type { Snippet } from "svelte"
   import type { ResidualData } from "./adapters"
+  import NumberSlider from "./NumberSlider.svelte"
   import SelectControl from "./SelectControl.svelte"
 
   let {
@@ -30,11 +31,7 @@
 </script>
 
 <div class="plot-controls histogram-controls">
-  <label class="bins-control">
-    Bins:
-    <span>{bins}</span>
-    <input type="range" min="10" max="100" step="5" bind:value={bins} />
-  </label>
+  <NumberSlider label="Bins" bind:value={bins} min={10} max={100} step={5} />
   {@render controls?.()}
   <label>Scale<SelectControl id="histogram-scale" bind:value={scale} options={[
     { value: "linear", label: "Linear" },
@@ -68,47 +65,6 @@
     margin-top: 4rem;
     max-width: 62rem;
     margin-inline: auto;
-  }
-  .bins-control span {
-    min-width: 2ch;
-    color: #1b2923;
-    font-size: 0.9rem;
-    text-align: right;
-  }
-  .bins-control input {
-    width: 7rem;
-    accent-color: #63bea1;
-  }
-  .bins-control input::-webkit-slider-runnable-track {
-    height: 0.35rem;
-    border-radius: 999px;
-    background: #d7e2da;
-  }
-  .bins-control input::-webkit-slider-thumb {
-    width: 1rem;
-    height: 1rem;
-    margin-top: -0.325rem;
-    border: 2px solid #315140;
-    border-radius: 50%;
-    background: #63bea1;
-    appearance: none;
-  }
-  .bins-control input::-moz-range-track {
-    height: 0.35rem;
-    border-radius: 999px;
-    background: #d7e2da;
-  }
-  .bins-control input::-moz-range-progress {
-    height: 0.35rem;
-    border-radius: 999px;
-    background: #8acdb7;
-  }
-  .bins-control input::-moz-range-thumb {
-    width: 1rem;
-    height: 1rem;
-    border: 2px solid #315140;
-    border-radius: 50%;
-    background: #63bea1;
   }
   .histogram-panel {
     max-width: 62rem;
