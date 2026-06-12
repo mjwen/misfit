@@ -435,7 +435,7 @@
           </div>
         {/snippet}
         {#snippet trailingControls()}
-          <NumberSlider label="Buckets" bind:value={detailBucketCount} min={2} max={20} />
+          <NumberSlider label="Buckets" bind:value={detailBucketCount} min={1} max={20} />
         {/snippet}
       </BucketScatterDetails>
     {:else if activeTab === "overview"}
