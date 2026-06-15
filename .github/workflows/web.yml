@@ -11,6 +11,11 @@ permissions:
 jobs:
   web:
     runs-on: ubuntu-latest
+    # configure-pages needs pages: write to read/create the Pages site.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     defaults:
       run:
         working-directory: web
@@ -39,6 +44,9 @@ jobs:
       - name: Configure GitHub Pages
         if: github.event_name == 'push'
         uses: actions/configure-pages@v5
+        with:
+          # Auto-enable Pages (build type "workflow") if it isn't configured yet.
+          enablement: true
 
       - name: Upload GitHub Pages artifact
         if: github.event_name == 'push'
