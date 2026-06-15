@@ -29,9 +29,11 @@ Run Prettier manually to format YAML files:
 prettier --write "**/*.yaml" "**/*.yml"
 ```
 
-Alternatively, run all configured checks with pre-commit:
+Alternatively, install [pre-commit](https://pre-commit.com) and run all configured
+checks at once:
 
 ```shell
+pip install pre-commit
 pre-commit run --all-files --show-diff-on-failure
 ```
 

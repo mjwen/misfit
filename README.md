@@ -2,25 +2,43 @@
 
 Visual diagnosis of model prediction errors.
 
-Misfit scores a trained model on a test set and helps pinpoint where its errors come
-from. It provides:
+Misfit scores a trained interatomic-potential model on a test set and helps pinpoint
+where its errors come from through an interactive web interface and static reports.
 
-- Energy, force, and stress error metrics.
-- Breakdowns by species, magnitude, structure size, and dataset subset.
-- Parity, residual, density, and outlier diagnostics.
-- A backend-neutral analysis payload for the matplotlib report and web dashboard.
+Try the hosted interface at **<https://mjwen.github.io/misfit/>** using the bundled
+example analysis, or load your own analysis results.
 
-## Quick start
+## Installation
 
 ```shell
-# Generate predictions.json with your own model (see misfit/get_predictions.py
-# for a model-specific example), then:
-misfit analyze --pred error_analysis_results/predictions.json
-misfit plot --payload error_analysis_results/analysis_payload.json
+git clone https://github.com/mjwen/misfit.git
+cd misfit
+pip install .
 ```
 
-See the [installation guide](docs/user/install.md) and
-[error analysis workflow](docs/user/workflow.md) for detailed instructions and
-options.
+We recommend installing Misfit in a dedicated virtual environment, such as a conda
+environment. See the [installation guide](docs/user/install.md) for additional options.
 
-Developer documentation is available under [`docs/dev`](docs/dev).
+## Workflow
+
+### 1. Generate predictions
+
+Run your model on a test set and save the reference and predicted energy, forces, and
+optional stress in `predictions.json`.
+
+### 2. Analyze
+
+```shell
+misfit analyze --pred error_analysis_results/predictions.json
+```
+
+### 3. Diagnose
+
+Open the generated `analysis_payload.json` in the
+[hosted interface](https://mjwen.github.io/misfit/) to explore errors interactively.
+
+See the [workflow guide](docs/user/workflow.md) for the complete process.
+
+## Documentation
+
+[Documentation](docs/)

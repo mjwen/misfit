@@ -7,8 +7,7 @@ Misfit exposes these command-line entry points:
 | `misfit analyze` | `misfit.cli:cli` | Build an analysis payload from a prediction dump. |
 | `misfit plot` | `misfit.cli:cli` | Render the matplotlib report from a payload. |
 
-Prediction is model-specific and is not shipped as a command;
-`misfit.get_predictions` is a worked example for a `carnet` checkpoint.
+Prediction is model-specific and is not part of the Misfit API.
 
 The primary reusable Python function is
 `misfit.analyze_errors.build_payload(config)`, which takes an

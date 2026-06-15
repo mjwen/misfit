@@ -1,0 +1,10 @@
+{
+  "checkpoint": "checkpoint.ckpt",
+  "test_json": "test.json",
+  "r_cut": 6.0,
+  "n_sampled": 25,
+  "loss": {
+    "type": "huber",
+    "delta": 0.01
+  }
+}

@@ -15,11 +15,11 @@ project:
       children:
         - file: user/install.md
         - file: user/workflow.md
+        - file: user/predictions.md
     - title: Developer Guide
       children:
         - file: dev/install.md
         - file: dev/code_style.md
-        - file: dev/web.md
     - title: Reference
       children:
         - file: reference/api.md

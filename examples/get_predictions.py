@@ -14,7 +14,7 @@ checkpoint loss configuration for optional loss-aware diagnostics.
 
 Example::
 
-    python src/misfit/get_predictions.py \\
+    python examples/get_predictions.py \\
         --checkpoint ckpt.ckpt --test-json test.json \\
         --n-sample 2000 --device cpu --out error_analysis_results/predictions.json
 
