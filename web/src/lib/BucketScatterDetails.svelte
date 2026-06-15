@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { BucketPlotGroup, PointMeta } from "./adapters"
+  import type { BucketPlotGroup } from "./adapters"
+  import type { DashboardRecord } from "./records"
   import ColorBarControls from "./ColorBarControls.svelte"
   import ScatterPair from "./ScatterPair.svelte"
   import type { ColorScale } from "./colorSchemes"
@@ -20,7 +21,7 @@
     groups: BucketPlotGroup[]
     plotKey: string
     onback: () => void
-    onselect: (title: string, records: PointMeta[]) => void
+    onselect: (title: string, records: DashboardRecord[]) => void
     controls?: Snippet
     trailingControls?: Snippet
   } = $props()

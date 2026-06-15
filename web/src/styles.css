@@ -35,14 +35,29 @@ h3 { font-size: 1.35rem; }
 .demo-button, .reset-button { background: transparent; color: #315140; }
 .error, .auto-note { border-left: 3px solid #b66b4d; padding: 0.8rem 1rem; background: #fff5ea; color: #70402d; }
 .error { border-color: #a23f3f; background: #f8e8e5; color: #7c2828; }
+.ref-stats { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; max-width: 62rem; margin: 1rem auto 0; padding-top: 0.9rem; border-top: 1px solid #d3dcd4; }
+.ref-stats div { display: flex; flex-direction: column; gap: 0.1rem; }
+.ref-stats dt { color: #6a7a71; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.ref-stats dd { margin: 0; color: #1f2c26; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+/* Reference-quantity table: borderless, transparent, centered — matches the metrics
+   summary table on the property tabs (no white card background). */
+.quantities-card { width: fit-content; max-width: 100%; margin: 1.25rem auto 0; overflow-x: auto; }
+.quantities-table { width: auto; border-collapse: collapse; background: transparent; font-size: 0.9rem; }
+.quantities-table th, .quantities-table td { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; border-bottom: 1px solid #eef2ee; vertical-align: top; }
+.quantities-table thead th { text-transform: uppercase; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; color: #7a857e; border-bottom: 1px solid #d2dad2; white-space: nowrap; }
+.quantities-table tbody th.q-symbol { font-weight: 600; color: #2a3a33; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.quantities-table td.q-unit { color: #9aa69f; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quantities-table td.q-text { color: #52635b; max-width: 48ch; white-space: normal; }
+.quantities-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.quantities-table tbody tr:hover :is(th, td) { background: #f4f8f3; }
 .dashboard-controls { position: sticky; z-index: 5; top: 0; display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; border: 1px solid #c9d2ca; border-radius: 0.75rem; padding: 0.55rem; background: rgba(242, 245, 239, 0.94); backdrop-filter: blur(14px); }
 .tabs, .filters { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
 .tabs button, .text-button { border: 0; border-radius: 0.55rem; padding: 0.65rem 0.85rem; background: transparent; color: #52635b; }
 .tabs button.active { background: #17221e; color: white; }
 .tabs button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tabs button small { display: block; font-size: 0.55rem; }
-.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
-.outlier-controls .field { display: flex; gap: 0.45rem; align-items: center; }
+.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label, .plot-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
+.outlier-controls .field, .plot-controls .field { display: flex; gap: 0.45rem; align-items: center; }
 /* Wrap controls + table in one centered block sized to the table, so right-aligned
    controls land on the table's right edge regardless of how wide the table is. */
 .outlier-block { width: fit-content; max-width: 62rem; margin-inline: auto; }

@@ -1,28 +1,12 @@
-import type { AnalysisPayload, DashboardTab } from "./payload"
-import {
-  ENERGY,
-  FORCE_RESIDUAL_QUANTITIES,
-  FORCE_VIEWS,
-  type ForceQuantity,
-  type ForceView,
-} from "./propertyPresentation"
+import type { AnalysisPayload } from "./payload"
+import { ENERGY, FORCE_RESIDUAL_QUANTITIES, FORCE_VIEWS, type ForceQuantity, type ForceView, type PropertyTab } from "./propertyPresentation"
+import type { DistributionData } from "./distribution"
+import type { PointMeta } from "./records"
 import { accStats, addError, bucketize, minMax, newAcc, type Accumulator, type BucketRow } from "./stats"
 
 export type { BucketRow } from "./stats"
 export type { ForceQuantity, ForceView } from "./propertyPresentation"
-
-export interface PointMeta {
-  [key: string]: unknown
-  structure: number
-  atom?: number
-  component?: string
-  species?: string
-  subset?: string | null
-  min_distance?: number | null
-  reference: number
-  prediction: number
-  residual: number
-}
+export type { PointMeta } from "./records"
 
 export interface PlotData {
   label: string
@@ -34,13 +18,6 @@ export interface PlotData {
   residualLabelHtml?: string
   unit?: string
   points: PointMeta[]
-}
-
-export interface ResidualData {
-  label: string
-  labelHtml?: string
-  unit?: string
-  values: number[]
 }
 
 export interface BucketPlotGroup {
@@ -107,7 +84,7 @@ export function bucketPlotData(
 
 export function plotData(
   payload: AnalysisPayload,
-  tab: Exclude<DashboardTab, "overview">,
+  tab: PropertyTab,
   forceView: ForceView,
   subset: string,
   species: string,
@@ -120,11 +97,11 @@ export function plotData(
 
 export function residualData(
   payload: AnalysisPayload,
-  tab: Exclude<DashboardTab, "overview">,
+  tab: PropertyTab,
   forceQuantity: ForceQuantity,
   subset: string,
   species: string,
-): ResidualData {
+): DistributionData {
   if (tab === "energy") {
     const data = energyData(payload, subset, species)
 
@@ -175,6 +152,7 @@ function energyData(payload: AnalysisPayload, subset: string, species: string): 
   const points = plots.ref_per_atom.map((reference, index) => ({
     structure: plots.structures?.[index] ?? index,
     subset: plots.subsets?.[index],
+    n_atoms: plots.n_atoms?.[index],
     reference,
     prediction: plots.pred_per_atom[index],
     residual: plots.pred_per_atom[index] - reference,
@@ -255,7 +233,7 @@ function forceResidualData(
   quantity: ForceQuantity,
   subset: string,
   species: string,
-): ResidualData {
+): DistributionData {
   const plots = payload.forces?.plots
   const meta = FORCE_RESIDUAL_QUANTITIES.find((option) => option.value === quantity) ?? FORCE_RESIDUAL_QUANTITIES[0]
   if (!plots) return { label: meta.label, labelHtml: meta.axisLabel, unit: payload.units?.force, values: [] }

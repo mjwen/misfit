@@ -1,6 +1,8 @@
-import type { DashboardTab } from "./payload"
+import type { OutlierColumn } from "./outliers"
 
-export type PropertyTab = Exclude<DashboardTab, "overview">
+// Property tabs that pair reference with prediction (parity/residual/error views). The
+// "data" tab is reference-only and deliberately excluded from this set.
+export type PropertyTab = "energy" | "forces" | "stress"
 export type ForceView = "Magnitude" | "All components" | "Fx" | "Fy" | "Fz"
 export type ForceQuantity =
   | "magnitude"
@@ -11,13 +13,6 @@ export type ForceQuantity =
   | "parallel"
   | "perpendicular"
   | "angle"
-
-export interface OutlierColumn {
-  key: string
-  label: string
-  labelTex?: string
-  numeric?: boolean
-}
 
 export const ENERGY = {
   label: "Atomic energy",

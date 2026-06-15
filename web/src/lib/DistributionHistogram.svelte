@@ -1,16 +1,20 @@
 <script lang="ts">
   import { Histogram } from "matterviz/plot"
   import type { Snippet } from "svelte"
-  import type { ResidualData } from "./adapters"
+  import type { DistributionData } from "./distribution"
   import NumberSlider from "./NumberSlider.svelte"
   import SelectControl from "./SelectControl.svelte"
 
   let {
     data,
     controls,
+    title = "Residual distribution",
+    emptyMessage = "No residual data is available for the active filters.",
   }: {
-    data: ResidualData
+    data: DistributionData
     controls?: Snippet
+    title?: string
+    emptyMessage?: string
   } = $props()
 
   type Scale = "linear" | "log"
@@ -39,7 +43,7 @@
   <NumberSlider label="Bins" bind:value={bins} min={10} max={100} step={5} />
 </div>
 <article class="plot-panel histogram-panel">
-  <h3>Residual distribution</h3>
+  <h3>{title}</h3>
   {#if values.length}
     {#key `${data.label}-${data.labelHtml}-${data.unit}-${scale}`}
       <Histogram
@@ -56,7 +60,7 @@
       />
     {/key}
   {:else}
-    <p class="muted">No residual data is available for the active filters.</p>
+    <p class="muted">{emptyMessage}</p>
   {/if}
 </article>
 

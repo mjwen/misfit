@@ -13,6 +13,15 @@ export function minMax(values: ArrayLike<number>): [number, number] {
   return [min, max]
 }
 
+// Median of a numeric array (copies before sorting, so the input is untouched).
+export function median(values: number[]): number {
+  if (!values.length) return 0
+  const sorted = [...values].sort((left, right) => left - right)
+  const mid = Math.floor(sorted.length / 2)
+
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
 // Running tallies for the three error metrics, accumulated in a single pass.
 export interface Accumulator {
   abs: number // Σ|error|        → MAE

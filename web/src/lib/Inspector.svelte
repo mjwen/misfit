@@ -6,7 +6,7 @@
   import { calc_lattice_params, create_cart_to_frac, det_3x3 } from "matterviz/math"
   import type { Matrix3x3, Vec3 } from "matterviz/math"
   import katex from "katex"
-  import type { PointMeta } from "./adapters"
+  import type { DashboardRecord } from "./records"
   import type { AnalysisPayload } from "./payload"
   import { recordLabelTex } from "./propertyPresentation"
   import SelectControl from "./SelectControl.svelte"
@@ -19,7 +19,7 @@
   }: {
     payload: AnalysisPayload
     title: string
-    records: PointMeta[]
+    records: DashboardRecord[]
     onclose: () => void
   } = $props()
   let structureControlsOpen = $state(false)
@@ -182,10 +182,13 @@
     </dl>
   {/if}
   {#if records.length > 1}
-    <h3>Highest-error records in selection</h3>
+    <h3>Selected records</h3>
     <ol class="inspector-records">
       {#each records.slice(0, 12) as record}
-        <li>Structure {record.structure}: residual {record.residual.toPrecision(4)}</li>
+        <li>
+          Structure {record.structure}
+          {#if typeof record.residual === "number"}: residual {record.residual.toPrecision(4)}{/if}
+        </li>
       {/each}
     </ol>
   {/if}

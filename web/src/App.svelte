@@ -1,8 +1,9 @@
 <script lang="ts">
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
+  import DataAudit from "./lib/DataAudit.svelte"
   import BucketScatterDetails from "./lib/BucketScatterDetails.svelte"
-  import ResidualHistogram from "./lib/ResidualHistogram.svelte"
+  import DistributionHistogram from "./lib/DistributionHistogram.svelte"
   import DiagnosticBars from "./lib/DiagnosticBars.svelte"
   import OutlierTable from "./lib/OutlierTable.svelte"
   import NumberSlider from "./lib/NumberSlider.svelte"
@@ -26,8 +27,8 @@
     stressMetricsRows,
     type ForceBinBy,
     type BucketStrategy,
-    type PointMeta,
   } from "./lib/adapters"
+  import type { DashboardRecord } from "./lib/records"
   import { categoricalPalettes } from "./lib/colorSchemes"
   import {
     createDemoPayload,
@@ -49,6 +50,7 @@
     type ForceView,
     type PropertyTab,
   } from "./lib/propertyPresentation"
+  import type { OutlierTableKey } from "./lib/outliers"
 
   let payload = $state<AnalysisPayload | null>(null)
   let error = $state("")
@@ -64,11 +66,12 @@
   let outlierRowCount = $state(20)
   let outlierScope = $state<"all" | "structure">("all")
   let inspectorTitle = $state("")
-  let inspectorRecords: PointMeta[] = $state([])
-  let outlierColumnOrders = $state<Record<PropertyTab, string[]>>({
+  let inspectorRecords: DashboardRecord[] = $state([])
+  let outlierColumnOrders = $state<Record<OutlierTableKey, string[]>>({
     energy: [],
     forces: [],
     stress: [],
+    data: [],
   })
 
   const ENERGY_BIN_OPTIONS = [
@@ -83,11 +86,15 @@
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
   const stressAvailable = $derived(payload?.stress?.available === true)
+  // The prediction tabs (energy/forces/stress) pair reference with prediction; "overview" and
+  // the reference-only "data" tab have no parity data.
   const activeData = $derived(
-    payload && activeTab !== "overview" ? plotData(payload, activeTab, forceView, subset, species) : null,
+    payload && activeTab !== "overview" && activeTab !== "data"
+      ? plotData(payload, activeTab, forceView, subset, species)
+      : null,
   )
   const sortedOutliers = $derived.by(() => {
-    if (!payload || activeTab === "overview") return []
+    if (!payload || activeTab === "overview" || activeTab === "data") return []
     if (activeTab !== "forces") {
       return (activeData?.points ?? [])
         .toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
@@ -114,7 +121,7 @@
     return limited.slice(0, outlierRowCount)
   })
   const activeOutlierColumns = $derived(
-    activeTab === "overview" ? [] : outlierColumns(activeTab, subsets.length > 0),
+    activeTab === "overview" || activeTab === "data" ? [] : outlierColumns(activeTab, subsets.length > 0),
   )
   const speciesRows = $derived(
     payload && activeTab === "forces" ? (forceSpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
@@ -145,7 +152,7 @@
     payload && activeTab === "energy" ? (energySpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
   )
   const tabMetrics = $derived(
-    !payload || activeTab === "overview"
+    !payload || activeTab === "overview" || activeTab === "data"
       ? []
       : activeTab === "energy"
         ? energyMetricsRows(payload)
@@ -258,7 +265,7 @@
   )
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   const histogramData = $derived(
-    payload && activeTab !== "overview"
+    payload && activeTab !== "overview" && activeTab !== "data"
       ? residualData(payload, activeTab, forceHistogramQuantity, subset, species)
       : null,
   )
@@ -321,7 +328,7 @@
     closeInspector()
   }
 
-  function selectRecords(title: string, records: PointMeta[]) {
+  function selectRecords(title: string, records: DashboardRecord[]) {
     inspectorTitle = title
     inspectorRecords = records
   }
@@ -398,14 +405,14 @@
   {#if payload}
     <section class="dashboard-controls">
       <nav class="tabs" aria-label="Dashboard sections">
-        {#each ["overview", "energy", "forces", "stress"] as tab}
+        {#each [{ value: "overview", label: "Overview" }, { value: "data", label: "Data audit" }, { value: "energy", label: "Energy" }, { value: "forces", label: "Forces" }, { value: "stress", label: "Stress" }] as tab}
           <button
-            class:active={activeTab === tab}
-            disabled={tab === "stress" && !stressAvailable}
-            onclick={() => { activeTab = tab as DashboardTab; detailTab = null; closeInspector() }}
+            class:active={activeTab === tab.value}
+            disabled={tab.value === "stress" && !stressAvailable}
+            onclick={() => { activeTab = tab.value as DashboardTab; detailTab = null; closeInspector() }}
           >
-            {tab[0].toUpperCase() + tab.slice(1)}
-            {#if tab === "stress" && !stressAvailable}<small>No references</small>{/if}
+            {tab.label}
+            {#if tab.value === "stress" && !stressAvailable}<small>No references</small>{/if}
           </button>
         {/each}
       </nav>
@@ -474,6 +481,15 @@
           <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" seriesDefs={[{ key: "force_mae", label: "Force MAE" }]} colors={barColors} />
         </div>
       </section>
+    {:else if activeTab === "data"}
+      <DataAudit
+        {payload}
+        {subset}
+        {species}
+        hasSubsets={subsets.length > 0}
+        bind:orders={outlierColumnOrders}
+        onselect={selectRecords}
+      />
     {:else if activeData}
       {#if tabMetrics.length}
         <section class="section-card">
@@ -501,13 +517,13 @@
           </ScatterPair>
         {/key}
         {#if histogramData}
-          <ResidualHistogram data={histogramData}>
+          <DistributionHistogram data={histogramData}>
             {#snippet controls()}
               {#if activeTab === "forces"}
                 <label>Quantity<SelectControl id="force-histogram-quantity" bind:value={forceHistogramQuantity} options={FORCE_RESIDUAL_QUANTITIES} /></label>
               {/if}
             {/snippet}
-          </ResidualHistogram>
+          </DistributionHistogram>
         {/if}
       </section>
 

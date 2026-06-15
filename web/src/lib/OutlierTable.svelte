@@ -1,21 +1,23 @@
 <script lang="ts">
   import katex from "katex"
-  import type { PointMeta } from "./adapters"
+  import type { DashboardRecord } from "./records"
   import { formatMetric } from "./payload"
-  import type { OutlierColumn, PropertyTab } from "./propertyPresentation"
+  import type { OutlierColumn, OutlierTableKey } from "./outliers"
 
   let {
     property,
     records,
     columns,
-    orders = $bindable({ energy: [], forces: [], stress: [] }),
+    orders = $bindable({ data: [], energy: [], forces: [], stress: [] }),
     onselect,
   }: {
-    property: PropertyTab
-    records: PointMeta[]
+    // Identifies which tab's column order to persist (e.g. "energy", "data"); not constrained
+    // to the prediction tabs so the reference-only audit table can reuse this component.
+    property: OutlierTableKey
+    records: DashboardRecord[]
     columns: OutlierColumn[]
-    orders?: Record<PropertyTab, string[]>
-    onselect: (record: PointMeta) => void
+    orders?: Record<OutlierTableKey, string[]>
+    onselect: (record: DashboardRecord) => void
   } = $props()
 
   let dragged = $state("")
@@ -25,7 +27,7 @@
   let startX = 0
   let headRow: HTMLTableRowElement | undefined
   const orderedColumns = $derived.by(() => {
-    const order = orders[property]
+    const order = orders[property] ?? []
     const ordered = order
       .map((key) => columns.find((column) => column.key === key))
       .filter((column) => column !== undefined)
@@ -35,7 +37,7 @@
   })
   const renderTex = (tex: string) => katex.renderToString(tex, { displayMode: false, throwOnError: false })
 
-  function value(record: PointMeta, column: OutlierColumn): string {
+  function value(record: DashboardRecord, column: OutlierColumn): string {
     const raw = record[column.key]
     if (column.numeric) return formatMetric(typeof raw === "number" ? raw : undefined)
 

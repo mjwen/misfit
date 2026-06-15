@@ -23,7 +23,7 @@ export interface Finding {
   target: Record<string, unknown>
 }
 
-export type DashboardTab = "overview" | "energy" | "forces" | "stress"
+export type DashboardTab = "overview" | "data" | "energy" | "forces" | "stress"
 
 export interface EnergyPlots {
   pred_per_atom: number[]
@@ -39,7 +39,7 @@ export interface ForcePlots {
   pred: number[][]
   ref_magnitude: number[]
   pred_magnitude: number[]
-  structures?: number[]
+  structures: number[]
   atoms?: number[]
   atomic_numbers?: number[]
   symbols?: string[]
@@ -328,14 +328,36 @@ function validateAlignedPlots(payload: AnalysisPayload) {
   if (energy && energy.ref_per_atom.length !== energy.pred_per_atom.length) {
     throw new Error("Energy reference and prediction arrays are misaligned.")
   }
+  if (
+    energy &&
+    [energy.n_atoms, energy.structures, energy.subsets, energy.species].some(
+      (values) => values && values.length !== energy.ref_per_atom.length,
+    )
+  ) {
+    throw new Error("Energy metadata and reference arrays are misaligned.")
+  }
   const forces = payload.forces?.plots
-  if (forces && forces.ref.length !== forces.pred.length) {
-    throw new Error("Force reference and prediction arrays are misaligned.")
+  if (
+    forces &&
+    (!forces.structures ||
+      [
+        forces.pred,
+        forces.ref_magnitude,
+        forces.pred_magnitude,
+        forces.structures,
+        forces.atoms,
+        forces.atomic_numbers,
+        forces.symbols,
+        forces.subsets,
+        forces.min_distances,
+      ].some((values) => values && values.length !== forces.ref.length))
+  ) {
+    throw new Error("Force plot and metadata arrays are misaligned.")
   }
   const stress = payload.stress?.plots
   if (
     stress &&
-    [stress.pred_components, stress.structures, stress.components].some(
+    [stress.pred_components, stress.residual_components, stress.structures, stress.components].some(
       (values) => values.length !== stress.ref_components.length,
     )
   ) {
