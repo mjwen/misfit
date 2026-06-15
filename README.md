@@ -41,4 +41,4 @@ See the [workflow guide](docs/user/workflow.md) for the complete process.
 
 ## Documentation
 
-[Documentation](docs/)
+See: https://mjwen.github.io/misfit/docs
