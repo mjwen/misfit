@@ -69,9 +69,12 @@ h3 { font-size: 1.35rem; }
 .help-tip::after { content: ""; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 5px solid transparent; border-top-color: #1f2b26; }
 .help:hover .help-tip, .help:focus-visible .help-tip { opacity: 1; visibility: visible; }
 .metric-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin-top: 1.2rem; overflow: hidden; border: 1px solid #c9d2ca; border-radius: 0.75rem; background: #c9d2ca; }
-.metric-cards article { display: grid; gap: 0.35rem; padding: 1.1rem; background: rgba(255,255,255,0.8); }
+.metric-cards article { display: flex; flex-direction: column; gap: 0.35rem; padding: 1.1rem; background: rgba(255,255,255,0.8); }
 .metric-cards span, .metric-cards small { color: #65736c; font-size: 0.7rem; text-transform: uppercase; }
-.metric-cards strong { font-family: Georgia, serif; font-size: 1.55rem; font-weight: 500; }
+/* Push the unit to the card's bottom edge so every value sits on the same line, whether or
+   not the card has a unit. */
+.metric-cards small { margin-top: auto; }
+.metric-cards strong { font-size: 1.55rem; font-weight: 500; font-variant-numeric: tabular-nums lining-nums; }
 /* Sections are spacing-only groups; their figures/panels carry the boxes, so the
    outer card border is dropped to avoid box-in-box nesting. */
 .section-card { margin-top: 10rem; }
@@ -106,6 +109,7 @@ h3 { font-size: 1.35rem; }
 /* matterviz's icon controls (gear, fullscreen, reset) don't reset the default
    button border, so they render boxed; drop it for a cleaner look. */
 .header-controls button, .fullscreen-toggle, [class*="-controls-toggle"] { border: none; }
+.header-controls .reset-before-settings { margin-right: 34px; }
 .table-wrap { overflow: auto; border: 1px solid #d7ddd7; border-radius: 0.6rem; }
 table { width: 100%; border-collapse: collapse; background: white; font-size: 0.85rem; }
 th, td { border-bottom: 1px solid #e4e9e4; padding: 0.75rem; text-align: left; }

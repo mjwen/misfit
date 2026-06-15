@@ -31,7 +31,7 @@
   import type { DashboardRecord } from "./lib/records"
   import { categoricalPalettes } from "./lib/colorSchemes"
   import {
-    createDemoPayload,
+    loadDemoPayload,
     metricValue,
     readPayload,
     type AnalysisPayload,
@@ -65,7 +65,7 @@
   let species = $state("")
   let forceView: ForceView = $state("Magnitude")
   let outlierField = $state(FORCE_OUTLIER_QUANTITIES[0].value)
-  let outlierRowCount = $state(20)
+  let outlierRowCount = $state(10)
   let outlierScope = $state<"all" | "structure">("all")
   let inspectorTitle = $state("")
   let inspectorRecords: DashboardRecord[] = $state([])
@@ -314,7 +314,19 @@
       setPayload(await readPayload(file), file.name)
     } catch (caught) {
       payload = null
-      error = caught instanceof Error ? caught.message : "Could not read the payload."
+      error = caught instanceof Error ? caught.message : "Could not read the analysis results."
+    } finally {
+      loading = false
+    }
+  }
+
+  async function loadDemo() {
+    loading = true
+    error = ""
+    try {
+      setPayload(await loadDemoPayload(), "MatPES real-data demo")
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : "Could not load the example analysis."
     } finally {
       loading = false
     }
@@ -365,7 +377,7 @@
 
 </script>
 
-<svelte:head><title>Misfit dashboard</title></svelte:head>
+<svelte:head><title>Misfit model error diagnosis</title></svelte:head>
 
 <header>
   <a class="brand" href={baseUrl}>misfit</a>
@@ -380,13 +392,13 @@
       <p class="intro">
         {payload
           ? `${payload.provenance.structures_analyzed ?? "Unknown"} structures · ${payload.provenance.atoms_analyzed ?? "Unknown"} atoms`
-          : "Load an analysis_payload.json produced by Misfit to turn aggregate errors into actionable model-fitting diagnoses."}
+          : "Open analysis results produced by Misfit to turn aggregate errors into actionable model-fitting diagnoses."}
       </p>
     </div>
     <div
       class:dragging
       class="hero-actions"
-      aria-label="Analysis payload file drop zone"
+      aria-label="Analysis results file drop zone"
       ondragenter={() => (dragging = true)}
       ondragleave={() => (dragging = false)}
       ondragover={(event) => event.preventDefault()}
@@ -394,11 +406,11 @@
       role="group"
     >
       <label class="upload">
-        <span>{loading ? "Loading payload…" : payload ? "Replace payload" : "Open analysis payload"}</span>
+        <span>{loading ? "Loading analysis…" : payload ? "Open different analysis" : "Open analysis results"}</span>
         <input accept=".json,application/json" onchange={handleFile} type="file" />
       </label>
-      {#if !payload}<button class="demo-button" onclick={() => setPayload(createDemoPayload(), "Demo payload")}>View demo dashboard</button>{/if}
-      <small>or drop <code>analysis_payload.json</code> here</small>
+      {#if !payload}<button class="demo-button" disabled={loading} onclick={loadDemo}>{loading ? "Loading…" : "Open example analysis"}</button>{/if}
+      <small>or drop your analysis results here</small>
     </div>
   </section>
 
@@ -457,10 +469,10 @@
       </BucketScatterDetails>
     {:else if activeTab === "overview"}
       <MetricCards cards={[
-        { label: "Structures", value: payload.provenance.structures_analyzed },
-        { label: "Atoms", value: payload.provenance.atoms_analyzed },
+        { label: "Structures", value: payload.provenance.structures_analyzed, format: "integer" },
+        { label: "Atoms", value: payload.provenance.atoms_analyzed, format: "integer" },
         { label: ENERGY.metricLabel, value: metricValue(payload.energy?.metrics, "MAE/atom"), unit: payload.units?.energy_per_atom },
-        { label: "Force MAE", value: metricValue(payload.forces?.metrics, "per-component MAE"), unit: payload.units?.force },
+        { label: "Forces MAE", value: metricValue(payload.forces?.metrics, "per-component MAE"), unit: payload.units?.force },
         { label: "Stress MAE", value: metricValue(payload.stress?.metrics, "per-component MAE"), unit: payload.units?.stress },
         { label: "Numerical health", value: (payload.numerical_health?.nan_inf_predicted_forces ?? 0) === 0 ? "Healthy" : "Needs attention" },
       ]} />
@@ -474,13 +486,6 @@
               <span class="finding-target">{finding.tab}</span>
             </button>
           {/each}
-        </div>
-      </section>
-      <section class="section-card">
-        <div class="section-heading"><div><p class="eyebrow">Dataset and numerical health</p><h2>Interactive breakdowns</h2></div></div>
-        <div class="bar-grid">
-          <DiagnosticBars title="Dataset subset" rows={(payload.subsets?.rows ?? []) as Record<string, unknown>[]} labelKey="subset" seriesDefs={[{ key: "energy_mae_per_atom", label: ENERGY.metricLabel }, { key: "force_mae", label: "Force MAE" }]} colors={barColors} />
-          <DiagnosticBars title="Minimum-neighbor distance" rows={payload.numerical_health?.min_distance_buckets ?? []} labelKey="label" seriesDefs={[{ key: "force_mae", label: "Force MAE" }]} colors={barColors} />
         </div>
       </section>
     {:else if activeTab === "data"}
@@ -600,7 +605,7 @@
       </section>
     {/if}
   {:else}
-    <section class="empty"><p class="eyebrow">Three-stage workflow</p><ol><li>Provide model predictions.</li><li><code>misfit analyze</code> creates the payload.</li><li>The dashboard guides diagnosis.</li></ol></section>
+    <section class="empty"><p class="eyebrow">Three-stage workflow</p><ol><li>Provide model predictions.</li><li><code>misfit analyze</code> creates analysis results.</li><li>Explore and diagnose model errors.</li></ol></section>
   {/if}
 </main>
 

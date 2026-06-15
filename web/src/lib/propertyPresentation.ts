@@ -16,7 +16,7 @@ export type ForceQuantity =
 
 export const ENERGY = {
   label: "Atomic energy",
-  metricLabel: "Eₐ MAE",
+  metricLabel: "Energy per atom MAE",
   tex: String.raw`E_a`,
   referenceSelectTex: String.raw`\text{Reference } E_a`,
   axisLabel: "<i>E</i><sub>a</sub>",

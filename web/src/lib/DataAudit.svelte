@@ -42,7 +42,7 @@
   let quantityValue = $state("energy_per_atom")
   let scatterX = $state("min_distance")
   let scatterY = $state("force_magnitude")
-  let rowCount = $state(20)
+  let rowCount = $state(10)
   let scheme = $state("interpolateMagma")
   let scale: "linear" | "log" = $state("log")
 
@@ -170,9 +170,9 @@
         <label>Y axis<SelectControl id="scatter-y" bind:value={scatterY} options={atomOptions} /></label>
         <ColorBarControls bind:scheme bind:scale idPrefix="data-scatter" />
       </div>
-      <article class="plot-panel square-plot">
+      <article class="plot-panel">
         {#key `${scatterX}-${scatterY}-${subset}-${species}`}
-          <BinnedScatter data={scatter} plotKey={`data-scatter-${scatterX}-${scatterY}`} {onselect} {scheme} {scale} height="100%" />
+          <BinnedScatter data={scatter} plotKey={`data-scatter-${scatterX}-${scatterY}`} {onselect} {scheme} {scale} />
         {/key}
       </article>
     </div>
@@ -189,11 +189,7 @@
 
 <style>
   .correlation {
-    max-width: 34rem;
+    max-width: 62rem;
     margin-inline: auto;
-  }
-  .square-plot {
-    width: 100%;
-    aspect-ratio: 1 / 1;
   }
 </style>

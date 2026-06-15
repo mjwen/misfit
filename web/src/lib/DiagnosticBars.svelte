@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BarPlot } from "matterviz/plot"
   import type { Snippet } from "svelte"
+  import PlotResetButton from "./PlotResetButton.svelte"
 
   // One selectable metric series. `key` is read from row.metrics[key] (or row[key]);
   // `label` is shown both as the toggle tick and the legend entry.
@@ -16,6 +17,7 @@
     unit,
     colors = ["#315140", "#b66b4d"],
     controls,
+    height,
   }: {
     title: string
     xLabel?: string
@@ -26,6 +28,7 @@
     unit?: string
     colors?: string[]
     controls?: Snippet
+    height?: number
   } = $props()
 
   // Lighter, thinner gridlines than matterviz's default (gray, width 1).
@@ -61,7 +64,7 @@
   const axisLabelShift = $derived(
     tickRotation ? Math.max(0, rotatedLabelDepth + 32 - (2 * bottomPadding) / 3) : 0,
   )
-  const plotHeight = $derived(360 + bottomPadding - 60)
+  const plotHeight = $derived(height ?? 360 + bottomPadding - 60)
   const metrics = (row: Record<string, unknown>) => (row.metrics as Record<string, number> | undefined) ?? row
 
   // Measure a tick label's rendered width. The font must match the SVG tick text, which
@@ -79,6 +82,20 @@
   // Per-metric visibility. Keyed by series key; absence means visible, so series that
   // appear later (e.g. bias when switching to a signed quantity) default to shown.
   let hidden = $state<Record<string, boolean>>({})
+  let viewKey = $state(0)
+  let viewModified = $state(false)
+  let pointerStart: { x: number; y: number } | null = null
+  // matterviz completes its box-zoom on a window-level mouseup (so a drag that ends outside
+  // the plot still zooms) and only zooms when both deltas exceed 5px. Detect the release on
+  // the window with the same threshold, so the reset button appears exactly when a drag
+  // actually changed the view — element-scoped pointerup missed releases past the plot edge.
+  function onWindowPointerUp(event: PointerEvent) {
+    if (!pointerStart) return
+    const dx = Math.abs(event.clientX - pointerStart.x)
+    const dy = Math.abs(event.clientY - pointerStart.y)
+    if (dx > 5 && dy > 5) viewModified = true
+    pointerStart = null
+  }
   // Color is assigned by position in seriesDefs so a series keeps its color regardless
   // of which others are toggled off.
   const colorFor = (key: string) => {
@@ -105,6 +122,8 @@
       })),
   )
 </script>
+
+<svelte:window onpointerup={onWindowPointerUp} />
 
 <!-- Dropdown controls sit above the figure (like the parity plot); the metric ticks
      stay inside the panel's title bar. -->
@@ -137,16 +156,28 @@
     <p class="muted">Select a metric to display.</p>
   {:else}
     <div class="bar-plot" bind:clientWidth={plotWidth}>
-      <BarPlot
-        {series}
-        mode="grouped"
-        display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
-        padding={{ b: bottomPadding }}
-        x_axis={{ label: xLabel ?? title, label_shift: { y: axisLabelShift }, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
-        y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
-        show_legend={series.length > 1}
-        style={`height: ${plotHeight}px`}
-      />
+      {#key viewKey}
+        <BarPlot
+          {series}
+          mode="grouped"
+          display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
+          padding={{ b: bottomPadding }}
+          x_axis={{ label: xLabel ?? title, label_shift: { y: axisLabelShift }, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
+            y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
+            show_legend={series.length > 1}
+            controls_toggle_props={{ style: viewModified ? "right: 34px;" : "" }}
+            style={`height: ${plotHeight}px`}
+          onwheel={() => (viewModified = true)}
+          onpointerdown={(event: PointerEvent) => (pointerStart = { x: event.clientX, y: event.clientY })}
+          ondblclick={() => (viewModified = false)}
+        >
+          {#snippet header_controls()}
+            {#if viewModified}
+              <div class="reset-before-settings"><PlotResetButton onclick={() => { viewKey += 1; viewModified = false }} /></div>
+            {/if}
+          {/snippet}
+        </BarPlot>
+      {/key}
     </div>
   {/if}
 </article>
