@@ -52,6 +52,8 @@
   } from "./lib/propertyPresentation"
   import type { OutlierTableKey } from "./lib/outliers"
 
+  const baseUrl = import.meta.env.BASE_URL
+
   let payload = $state<AnalysisPayload | null>(null)
   let error = $state("")
   let loadedFile = $state("")
@@ -366,7 +368,7 @@
 <svelte:head><title>Misfit dashboard</title></svelte:head>
 
 <header>
-  <a class="brand" href="/">misfit</a>
+  <a class="brand" href={baseUrl}>misfit</a>
   <span>Model Error Diagnostics</span>
 </header>
 
