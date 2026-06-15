@@ -11,6 +11,8 @@ button { cursor: pointer; }
 header, main, footer { width: min(1320px, calc(100% - 8rem)); margin-inline: auto; }
 header { display: flex; align-items: baseline; gap: 1rem; padding-block: 1.5rem; color: #52635b; }
 .brand { color: #17221e; font-family: Georgia, serif; font-size: 1.5rem; font-weight: 700; text-decoration: none; }
+.header-docs { margin-left: auto; color: #315140; text-decoration: none; }
+.header-docs:hover, .header-docs:focus-visible { color: #17221e; }
 main { padding-block: 2rem 5rem; transition: margin 180ms ease; }
 .dev-banner { display: flex; align-items: center; gap: 0.75rem; margin: 1.5rem 0 3.5rem; border: 1px solid #e0a948; border-left: 5px solid #e0a948; border-radius: 0.7rem; padding: 1.1rem 1.3rem; background: #fdf0d2; color: #6b4a14; font-size: 0.92rem; line-height: 1.5; }
 .dev-banner a { color: #9a5a0f; font-weight: 700; text-underline-offset: 0.2em; }

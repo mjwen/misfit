@@ -71,13 +71,19 @@ The docs are built with [Jupyter Book 2.0](https://jupyterbook.org) (MyST):
 pip install -e ".[doc]"
 cd docs
 jupyter-book start            # local docs server
-# jupyter-book build --html   # or --pdf for static output
+jupyter-book build --html     # static site
+# jupyter-book build --pdf    # optional PDF export
 ```
 
 ## Deployment
 
-Pushes to `main` build `web/dist/` and publish it to GitHub Pages at
-<https://mjwen.github.io/misfit/> via `.github/workflows/web.yml`.
-The site is served from a `/misfit/` subpath, so `web/vite.config.ts` sets `base` to
-`/misfit/` for production builds (and `/` during local development) — use
-`import.meta.env.BASE_URL` for root-relative asset paths instead of hardcoding `/`.
+Pushes to `main` build the dashboard and documentation, then publish both to GitHub
+Pages via `.github/workflows/web.yml`:
+
+- Dashboard: <https://mjwen.github.io/misfit/>
+- Documentation: <https://mjwen.github.io/misfit/docs/>
+
+The dashboard is served from `/misfit/`, so `web/vite.config.ts` sets `base` to
+`/misfit/` for production builds. The documentation build uses `/misfit/docs` as its
+base URL. Use `import.meta.env.BASE_URL` for root-relative dashboard asset paths instead
+of hardcoding `/`.
