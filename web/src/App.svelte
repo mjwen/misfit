@@ -59,6 +59,7 @@
   let loadedFile = $state("")
   let loading = $state(false)
   let dragging = $state(false)
+  let bannerDismissed = $state(false)
   let activeTab = $state<DashboardTab>("overview")
   let detailTab = $state<PropertyTab | null>(null)
   let subset = $state("")
@@ -385,6 +386,12 @@
 </header>
 
 <main class:with-inspector={inspectorRecords.length > 0}>
+  {#if !bannerDismissed}
+    <div class="dev-banner" role="note">
+      <span>Misfit is still under active development. Found a bug or have a suggestion? Please <a href="https://github.com/mjwen/misfit/issues" rel="noreferrer" target="_blank">open an issue</a> — we'd love your feedback.</span>
+      <button type="button" class="dev-banner-close" aria-label="Dismiss banner" onclick={() => (bannerDismissed = true)}>✕</button>
+    </div>
+  {/if}
   <section class:compact={payload} class="hero">
     <div>
       <p class="eyebrow">{payload ? "Loaded analysis" : "Interactive analysis"}</p>
