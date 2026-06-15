@@ -325,7 +325,7 @@
     loading = true
     error = ""
     try {
-      setPayload(await loadDemoPayload(), "MatPES real-data demo")
+      setPayload(await loadDemoPayload(), "Demo Data")
     } catch (caught) {
       error = caught instanceof Error ? caught.message : "Could not load the example analysis."
     } finally {
@@ -645,6 +645,6 @@
   </a>
   <div class="footer-credits">
     <span>Developed by <a href="https://github.com/wengroup" rel="noreferrer" target="_blank">WenGroup</a></span>
-    <span>Supported by <a href="https://matterviz.janosh.dev/" rel="noreferrer" target="_blank">MatterViz</a></span>
+    <span>Supported by <a href="https://github.com/janosh/matterviz" rel="noreferrer" target="_blank">MatterViz</a></span>
   </div>
 </footer>
