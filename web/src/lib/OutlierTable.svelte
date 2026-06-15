@@ -8,7 +8,7 @@
     property,
     records,
     columns,
-    orders = $bindable({ data: [], energy: [], forces: [], stress: [] }),
+    orders = $bindable({ data: [], energy: [], forces: [], stress: [], magnetic_forces: [] }),
     onselect,
   }: {
     // Identifies which tab's column order to persist (e.g. "energy", "data"); not constrained

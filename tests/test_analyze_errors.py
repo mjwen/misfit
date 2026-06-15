@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 
 from misfit.analyze_errors import build_payload
@@ -72,6 +74,103 @@ def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_
         "reference_count": 0,
         "total_structures": 2,
     }
+
+
+def test_property_specific_huber_deltas_from_metadata(
+    tmp_path, prediction_json, analyze_args
+):
+    """Property-specific Huber transitions drive their matching diagnostics."""
+    meta_path = prediction_json.with_name("predictions_meta.json")
+    meta_path.write_text(
+        json.dumps(
+            {
+                "loss": {
+                    "type": "huber",
+                    "delta": {"energy": 0.05, "forces": 1.0, "stress": 2.0},
+                }
+            }
+        )
+    )
+
+    payload = build_payload(
+        analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
+    )
+
+    assert payload["config"]["huber_delta"] is None
+    assert payload["config"]["huber_deltas"] == {
+        "energy": 0.05,
+        "forces": 1.0,
+        "stress": 2.0,
+    }
+    energy_saturation = next(
+        metric
+        for metric in payload["energy"]["metrics"]
+        if metric["name"] == "% |err| > delta"
+    )
+    force_saturation = next(
+        metric
+        for metric in payload["forces"]["metrics"]
+        if metric["name"] == "% components |err| > delta"
+    )
+    assert energy_saturation["value"] == 100.0
+    assert force_saturation["value"] == 0.0
+
+
+def test_scalar_huber_delta_applies_to_all_properties(
+    tmp_path, prediction_json, analyze_args
+):
+    """A scalar Huber transition remains shared by every property."""
+    meta_path = prediction_json.with_name("predictions_meta.json")
+    meta_path.write_text(json.dumps({"loss": {"type": "huber", "delta": 0.05}}))
+
+    payload = build_payload(
+        analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
+    )
+
+    assert payload["config"]["huber_delta"] == 0.05
+    assert payload["config"]["huber_deltas"] == {
+        "energy": 0.05,
+        "forces": 0.05,
+        "stress": 0.05,
+    }
+
+
+def test_magnetic_forces_section(tmp_path, prediction_json, analyze_args):
+    """Magnetic forces are analyzed like forces, but only with a reference column."""
+    # No reference magnetic_forces column -> section absent.
+    base = build_payload(
+        analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
+    )
+    assert base["magnetic_forces"] == {"available": False}
+
+    # With reference + predicted magnetic forces -> a forces-shaped, aligned section.
+    df = pd.read_json(prediction_json)
+    df["magnetic_forces"] = [
+        [[0.0, 0.0, 0.1], [0.0, 0.0, -0.1]],
+        [[0.0, 0.05, 0.0], [0.0, -0.05, 0.0]],
+    ]
+    df["pred_magnetic_forces"] = [
+        [[0.0, 0.0, 0.12], [0.0, 0.0, -0.08]],
+        [[0.0, 0.04, 0.0], [0.0, -0.06, 0.0]],
+    ]
+    mag_pred = tmp_path / "mag.json"
+    df.to_json(mag_pred)
+
+    payload = build_payload(
+        analyze_args(pred=mag_pred.as_posix(), out_dir=str(tmp_path))
+    )
+    plots = payload["magnetic_forces"]["plots"]
+    n = len(plots["ref"])
+    assert payload["magnetic_forces"]["available"] is True
+    assert n == 4  # 2 structures x 2 atoms
+    assert (
+        n
+        == len(plots["pred"])
+        == len(plots["ref_magnitude"])
+        == len(plots["structures"])
+        == len(plots["atoms"])
+    )
+    assert payload["units"]["magnetic_force"].endswith("/μB")
 
 
 def test_schema_v2_stress_summaries_and_identifiers(

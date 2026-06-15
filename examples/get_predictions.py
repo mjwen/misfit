@@ -29,6 +29,22 @@ import json
 import shutil
 from pathlib import Path
 
+import carnet
+import pandas as pd
+import torch
+from carnet.data.data import get_edge_vec_batch
+from carnet.data.dataset import DatasetIP
+from carnet.data.transform import ConsecutiveAtomType
+from carnet.model.force_stress import (
+    apply_strain,
+    compute_forces,
+    compute_forces_stress,
+)
+from carnet.model.ip import InteratomicPotential
+from carnet.model.pl.pl_ip import InteratomicPotentialLitModule
+from carnet.model.pl.utils import load_model
+from torch_geometric.loader.dataloader import DataLoader
+
 
 def parse_args():
     """Parse command-line arguments."""
@@ -53,7 +69,7 @@ def parse_args():
     return p.parse_args()
 
 
-def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stress):
+def run_eval(model, loader, device, get_edge_vec_batch, with_stress):
     """Run the model and return per-structure predictions (in loader order).
 
     Args:
@@ -61,7 +77,6 @@ def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stres
         loader: PyG ``DataLoader`` over the sampled test set (``shuffle=False``).
         device: Torch device.
         get_edge_vec_batch: ``carnet.data.data.get_edge_vec_batch``.
-        apply_strain: ``carnet.model.force_stress.apply_strain`` or ``None``.
         with_stress: Whether to compute stress via the strain trick.
 
     Returns:
@@ -73,8 +88,6 @@ def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stres
         systems, which carry no reference stress) the stress entry is set to ``None`` so
         the dump mirrors the reference ``stress`` column instead of storing wrong values.
     """
-    import torch
-
     e_out, f_out, s_out = [], [], []
     for batch in loader:
         batch = batch.to(device)
@@ -101,16 +114,14 @@ def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stres
         )
 
         if with_stress and strain is not None:
-            grads = torch.autograd.grad(energy.sum(), [pos, strain])
-            forces = -grads[0]
-            vol = torch.linalg.det(cell).abs().view(-1, 1, 1)
+            forces, stress = compute_forces_stress(energy, pos_s, cell_s, strain)
             # The model emits a stress for every structure, including clusters and
             # partially-periodic systems where it is meaningless. We dump all of them
             # as-is; analyze_errors.py drops the rows whose reference stress is None.
-            for s in (grads[1] / vol).detach().cpu():
+            for s in stress.detach().cpu():
                 s_out.append(s.tolist())
         else:
-            forces = -torch.autograd.grad(energy.sum(), pos)[0]
+            forces = compute_forces(energy, pos_s)
 
         e_out.extend(energy.detach().cpu().tolist())
         for fi in torch.split(forces.detach().cpu(), batch.num_atoms.tolist()):
@@ -122,22 +133,6 @@ def run_eval(model, loader, device, get_edge_vec_batch, apply_strain, with_stres
 def main():
     """Load a checkpoint, evaluate on a sampled test set, and write a prediction JSON."""
     args = parse_args()
-
-    import carnet
-    import pandas as pd
-    import torch
-    from carnet.data.data import get_edge_vec_batch
-    from carnet.data.dataset import DatasetIP
-    from carnet.data.transform import ConsecutiveAtomType
-    from carnet.model.ip import InteratomicPotential
-    from carnet.model.pl.pl_ip import InteratomicPotentialLitModule
-    from carnet.model.pl.utils import load_model
-    from torch_geometric.loader.dataloader import DataLoader
-
-    try:
-        from carnet.model.force_stress import apply_strain
-    except Exception:
-        apply_strain = None
 
     print(f"[info] carnet imported from: {carnet.__file__}")
     device = torch.device(args.device)
@@ -155,7 +150,7 @@ def main():
     df = pd.read_json(args.test_json)
     n_total = len(df)
     has_stress_ref = "stress" in df.columns
-    do_stress = has_stress_ref and not args.no_stress and apply_strain is not None
+    do_stress = has_stress_ref and not args.no_stress
     print(
         f"[info] r_cut={r_cut} n_species={len(atomic_number)} "
         f"loss={loss_type} stress_reference={has_stress_ref} dump_stress={do_stress}"
@@ -187,14 +182,14 @@ def main():
     # --- sample the (large) test set; write a clean copy for DatasetIP to process ---
     n = min(args.n_sample, len(df))
     df_s = df.sample(n=n, random_state=args.seed).reset_index(drop=True)
-    tmp_json = out.parent / "_sample.json"
+    tmp_json = (out.parent / "_sample.json").resolve()
     df_s.to_json(tmp_json)
     print(f"[info] sampled {n}/{len(df)} structures -> {tmp_json}")
 
     # Always start from a clean cache so a re-run never reuses stale processed graphs
     # (DatasetIP caches by filename and skips reprocessing if the cache exists, which
     # would silently serve a previous run's structures after the inputs change).
-    pyg_root = out.parent / "pyg_root"
+    pyg_root = (out.parent / "pyg_root").resolve()
     shutil.rmtree(pyg_root, ignore_errors=True)
     targets = ["energy", "forces"] + (["stress"] if "stress" in df.columns else [])
     ds = DatasetIP(
@@ -222,7 +217,7 @@ def main():
 
     try:
         e_pred, f_pred, s_pred = run_eval(
-            model, loader, device, get_edge_vec_batch, apply_strain, do_stress
+            model, loader, device, get_edge_vec_batch, do_stress
         )
     except Exception as exc:  # noqa: BLE001
         # Only the stress path adds risk over plain energy+forces; if stress was off,
@@ -235,7 +230,11 @@ def main():
         )
         do_stress = False
         e_pred, f_pred, s_pred = run_eval(
-            model, loader, device, get_edge_vec_batch, None, False
+            model,
+            loader,
+            device,
+            get_edge_vec_batch,
+            False,
         )
 
     # --- insert raw predictions as pred_* columns (loader order == df_s order) ---

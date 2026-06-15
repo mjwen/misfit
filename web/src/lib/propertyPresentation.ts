@@ -2,7 +2,7 @@ import type { OutlierColumn } from "./outliers"
 
 // Property tabs that pair reference with prediction (parity/residual/error views). The
 // "data" tab is reference-only and deliberately excluded from this set.
-export type PropertyTab = "energy" | "forces" | "stress"
+export type PropertyTab = "energy" | "forces" | "stress" | "magnetic_forces"
 export type ForceView = "Magnitude" | "All components" | "Fx" | "Fy" | "Fz"
 export type ForceQuantity =
   | "magnitude"

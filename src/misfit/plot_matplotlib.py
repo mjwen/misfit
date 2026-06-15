@@ -338,6 +338,8 @@ def render_report(
 
     loss_type = config.get("loss_type", "unknown")
     huber_delta = config.get("huber_delta")
+    huber_deltas = config.get("huber_deltas", {})
+    energy_huber_delta = huber_deltas.get("energy", huber_delta)
     min_species_count = config.get("min_species_count", 1)
     out = Path(out_dir or payload_path.parent)
     figs = out / "figures"
@@ -400,7 +402,10 @@ def render_report(
         prov_rows.append(["structures sampled", sampled])
     prov_rows += [
         ["loss type", loss_type],
-        ["Huber delta", huber_delta if huber_delta is not None else "n/a"],
+        [
+            "Huber delta",
+            huber_deltas or (huber_delta if huber_delta is not None else "n/a"),
+        ],
         ["structures / atoms analyzed", f"{n_struct} / {n_atoms_total}"],
         ["stress analyzed", has_stress],
         ["buckets", n_buckets],
@@ -470,7 +475,7 @@ def render_report(
         "no neighbor within the cutoff are reported as infinite and dropped from this "
         "table.\n"
     )
-    if huber_delta is not None:
+    if huber_deltas or huber_delta is not None:
         md.append(
             "- **% |err| > delta**: "
             "$100\\times\\frac{1}{N}\\sum_i \\mathbf{1}(|e_i|>\\delta)$. Beyond the "
@@ -521,9 +526,9 @@ def render_report(
                 f"{e_err[m].mean():+.6f}",
             ]
         )
-        if huber_delta is not None:
+        if energy_huber_delta is not None:
             rows[-1].append(
-                f"{100 * (e_err[m].abs() > huber_delta).float().mean():.2f}%"
+                f"{100 * (e_err[m].abs() > energy_huber_delta).float().mean():.2f}%"
             )
     md.append(
         "\n**By reference energy/atom bucket:** quantile buckets computed from each "
@@ -537,7 +542,7 @@ def render_report(
                 "count",
                 f"MAE/atom ({energy_atom_unit})",
                 f"bias ({energy_atom_unit})",
-                *(["% |err| > delta"] if huber_delta is not None else []),
+                *(["% |err| > delta"] if energy_huber_delta is not None else []),
             ],
             rows,
         )
@@ -556,15 +561,15 @@ def render_report(
         ax[1], epa_ref, epa_pred, "Energy/atom", energy_atom_unit, 200000, rng
     )
     ax[2].hist(e_err_np, bins=80)
-    if huber_delta is not None:
+    if energy_huber_delta is not None:
         for s in (1, -1):
-            ax[2].axvline(s * huber_delta, color="r", ls="--")
+            ax[2].axvline(s * energy_huber_delta, color="r", ls="--")
     ax[2].set(
         xlabel=f"E/atom error ({energy_atom_unit})",
         ylabel="count",
         title="error distribution"
-        if huber_delta is None
-        else f"error vs ±delta={huber_delta:g}",
+        if energy_huber_delta is None
+        else f"error vs ±delta={energy_huber_delta:g}",
     )
     save_fig(fig, figs / "energy_scatter.pdf")
     fig, ax = plt.subplots(figsize=(5.5, 5))

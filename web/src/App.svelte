@@ -75,6 +75,7 @@
     forces: [],
     stress: [],
     data: [],
+    magnetic_forces: [],
   })
 
   const ENERGY_BIN_OPTIONS = [
@@ -89,16 +90,30 @@
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
   const stressAvailable = $derived(payload?.stress?.available === true)
-  // The prediction tabs (energy/forces/stress) pair reference with prediction; "overview" and
-  // the reference-only "data" tab have no parity data.
+  const magneticAvailable = $derived(payload?.magnetic_forces?.available === true)
+  // Magnetic forces share the forces pipeline. When that tab is active, remap the payload so
+  // every force adapter/component reads the magnetic_forces section and its unit unchanged,
+  // and route the force-only code paths through `forceTab` ("forces").
+  const forceLike = $derived(activeTab === "forces" || activeTab === "magnetic_forces")
+  const forceTab = $derived<PropertyTab>(activeTab === "magnetic_forces" ? "forces" : (activeTab as PropertyTab))
+  const forcePayload = $derived(
+    payload && activeTab === "magnetic_forces"
+      ? ({ ...payload, forces: payload.magnetic_forces, units: { ...payload.units, force: payload.units?.magnetic_force } } as AnalysisPayload)
+      : payload,
+  )
+  const tabLabel = $derived(activeTab.replace("_", " "))
+  // The prediction tabs (energy/forces/stress/magnetic_forces) pair reference with
+  // prediction; "overview" and the reference-only "data" tab have no parity data.
   const activeData = $derived(
-    payload && activeTab !== "overview" && activeTab !== "data"
-      ? plotData(payload, activeTab, forceView, subset, species)
-      : null,
+    forcePayload && forceLike
+      ? plotData(forcePayload, "forces", forceView, subset, species)
+      : payload && (activeTab === "energy" || activeTab === "stress")
+        ? plotData(payload, activeTab, forceView, subset, species)
+        : null,
   )
   const sortedOutliers = $derived.by(() => {
-    if (!payload || activeTab === "overview" || activeTab === "data") return []
-    if (activeTab !== "forces") {
+    if (!forcePayload || activeTab === "overview" || activeTab === "data") return []
+    if (!forceLike) {
       return (activeData?.points ?? [])
         .toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
         .slice(0, outlierRowCount)
@@ -107,7 +122,7 @@
     // one-row-per-atom list (every decomposition field present) and rank by the absolute
     // value of the separately-selected error quantity.
     const magnitude = (value: unknown) => Math.abs(typeof value === "number" ? value : NaN) || 0
-    const ranked = plotData(payload, "forces", "Magnitude", subset, species).points.toSorted(
+    const ranked = plotData(forcePayload, "forces", "Magnitude", subset, species).points.toSorted(
       (left, right) => magnitude(right[outlierField]) - magnitude(left[outlierField]),
     )
     // Optionally keep only the worst-ranked atom of each configuration. De-duplicate before
@@ -127,7 +142,7 @@
     activeTab === "overview" || activeTab === "data" ? [] : outlierColumns(activeTab, subsets.length > 0),
   )
   const speciesRows = $derived(
-    payload && activeTab === "forces" ? (forceSpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
+    forcePayload && forceLike ? (forceSpeciesRows(forcePayload) as unknown as Record<string, unknown>[]) : [],
   )
   let forceBucketCount = $state(8)
   let forceQuantity = $state<ForceQuantity>("magnitude")
@@ -137,7 +152,7 @@
   // Minimum-neighbor distance is only present when the payload was generated with an
   // r_cut, so only offer it as a binning dimension when the data actually has it.
   const forceHasDistance = $derived(
-    payload?.forces?.plots?.min_distances?.some((value) => typeof value === "number" && Number.isFinite(value)) ?? false,
+    forcePayload?.forces?.plots?.min_distances?.some((value) => typeof value === "number" && Number.isFinite(value)) ?? false,
   )
   // Fall back to magnitude binning if the loaded payload has no distance data, so the
   // selector can't stay stuck on a "distance" option that is no longer offered.
@@ -159,14 +174,14 @@
       ? []
       : activeTab === "energy"
         ? energyMetricsRows(payload)
-        : activeTab === "forces"
-          ? forceMetricsRows(payload)
+        : forceLike && forcePayload
+          ? forceMetricsRows(forcePayload)
           : stressMetricsRows(payload),
   )
   const tabMetricsUnit = $derived(
-    activeTab === "energy" ? payload?.units?.energy_per_atom : activeTab === "forces" ? payload?.units?.force : payload?.units?.stress,
+    activeTab === "energy" ? payload?.units?.energy_per_atom : forceLike ? forcePayload?.units?.force : payload?.units?.stress,
   )
-  const tabMetricsHeader = $derived(activeTab === "forces" ? "Quantity" : activeTab === "stress" ? "Component" : "")
+  const tabMetricsHeader = $derived(forceLike ? "Quantity" : activeTab === "stress" ? "Component" : "")
   // Definitions for the row labels in the metrics table, shown on hover. Keyed by the
   // row label produced by the *MetricsRows adapters; scoped per tab so context-dependent
   // labels (e.g. "All components") get the right meaning.
@@ -254,10 +269,10 @@
     },
   }
   const tabMetricsDefs = $derived(
-    activeTab === "forces" ? FORCE_ROW_DEFS : activeTab === "stress" ? STRESS_ROW_DEFS : ENERGY_ROW_DEFS,
+    forceLike ? FORCE_ROW_DEFS : activeTab === "stress" ? STRESS_ROW_DEFS : ENERGY_ROW_DEFS,
   )
   const forceBuckets = $derived(
-    payload ? forceErrorBuckets(payload, forceBucketCount, subset, species, forceQuantity, forceBucketX) : [],
+    forcePayload ? forceErrorBuckets(forcePayload, forceBucketCount, subset, species, forceQuantity, forceBucketX) : [],
   )
   // Per-component stress error bars reuse the same client-side rows as the metrics
   // table, minus the pooled "All components" row.
@@ -268,8 +283,8 @@
   )
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   const histogramData = $derived(
-    payload && activeTab !== "overview" && activeTab !== "data"
-      ? residualData(payload, activeTab, forceHistogramQuantity, subset, species)
+    forcePayload && activeTab !== "overview" && activeTab !== "data"
+      ? residualData(forcePayload, forceTab, forceHistogramQuantity, subset, species)
       : null,
   )
   // Shared categorical palette applied to every bar chart in the dashboard.
@@ -277,8 +292,8 @@
     categoricalPalettes.find((palette) => palette.value === barPalette)?.colors ?? [],
   )
   const detailGroups = $derived.by(() => {
-    if (!payload || !detailTab) return []
-    const data = plotData(payload, detailTab, forceView, subset, species)
+    if (!forcePayload || !detailTab) return []
+    const data = plotData(forcePayload, forceTab, forceView, subset, species)
     // Every tab buckets on the per-point reference value (reference energy / force / stress).
     return bucketPlotData(data, detailBucketCount, (point) => point.reference, detailBucketStrategy)
   })
@@ -427,14 +442,15 @@
   {#if payload}
     <section class="dashboard-controls">
       <nav class="tabs" aria-label="Dashboard sections">
-        {#each [{ value: "overview", label: "Overview" }, { value: "data", label: "Data audit" }, { value: "energy", label: "Energy" }, { value: "forces", label: "Forces" }, { value: "stress", label: "Stress" }] as tab}
+        {#each [{ value: "overview", label: "Overview" }, { value: "data", label: "Data audit" }, { value: "energy", label: "Energy" }, { value: "forces", label: "Forces" }, { value: "stress", label: "Stress" }, { value: "magnetic_forces", label: "Magnetic forces" }] as tab}
+          {@const unavailable = (tab.value === "stress" && !stressAvailable) || (tab.value === "magnetic_forces" && !magneticAvailable)}
           <button
             class:active={activeTab === tab.value}
-            disabled={tab.value === "stress" && !stressAvailable}
+            disabled={unavailable}
             onclick={() => { activeTab = tab.value as DashboardTab; detailTab = null; closeInspector() }}
           >
             {tab.label}
-            {#if tab.value === "stress" && !stressAvailable}<small>No references</small>{/if}
+            {#if unavailable}<small>No references</small>{/if}
           </button>
         {/each}
       </nav>
@@ -447,7 +463,7 @@
 
     {#if detailTab}
       <BucketScatterDetails
-        title={`${detailTab[0].toUpperCase() + detailTab.slice(1)} parity and residuals by bucket`}
+        title={`${(detailTab[0].toUpperCase() + detailTab.slice(1)).replace("_", " ")} parity and residuals by bucket`}
         description={detailDescription}
         groups={detailGroups}
         plotKey={`${detailTab}-bucket-${subset}-${species}-${forceView}`}
@@ -455,7 +471,7 @@
         onselect={selectRecords}
       >
         {#snippet controls()}
-          {#if detailTab === "forces"}
+          {#if detailTab === "forces" || detailTab === "magnetic_forces"}
             <label>Quantity<SelectControl id="force-detail-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
           {/if}
           <div class="field">
@@ -509,14 +525,14 @@
       {#if tabMetrics.length}
         <section class="section-card">
           <div class="section-heading">
-            <div><p class="eyebrow">{activeTab} metrics</p><h2>Metrics summary</h2></div>
+            <div><p class="eyebrow">{tabLabel} metrics</p><h2>Metrics summary</h2></div>
           </div>
           <MetricsTable rows={tabMetrics} unit={tabMetricsUnit} firstHeader={tabMetricsHeader} rowDefs={tabMetricsDefs} />
         </section>
       {/if}
       <section class="section-card">
         <div class="section-heading">
-          <div><p class="eyebrow">{activeTab} diagnosis</p><h2>{@html activeData.labelHtml ?? activeData.label}</h2></div>
+          <div><p class="eyebrow">{tabLabel} diagnosis</p><h2>{@html activeData.labelHtml ?? activeData.label}</h2></div>
           <button class="detail-link" onclick={() => { detailTab = activeTab as PropertyTab; closeInspector() }}>
             Explore parity and residuals by bucket →
           </button>
@@ -525,7 +541,7 @@
         {#key `${activeTab}-${forceView}-${subset}-${species}`}
           <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}`} onselect={selectRecords}>
             {#snippet controls()}
-              {#if activeTab === "forces"}
+              {#if forceLike}
                 <label>Quantity<SelectControl id="force-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
               {/if}
             {/snippet}
@@ -534,7 +550,7 @@
         {#if histogramData}
           <DistributionHistogram data={histogramData}>
             {#snippet controls()}
-              {#if activeTab === "forces"}
+              {#if forceLike}
                 <label>Quantity<SelectControl id="force-histogram-quantity" bind:value={forceHistogramQuantity} options={FORCE_RESIDUAL_QUANTITIES} /></label>
               {/if}
             {/snippet}
@@ -565,9 +581,9 @@
               <div class="full-span">
                 <SpeciesPeriodicTable title="Error by species" rows={energySpecies} unit={payload.units?.energy_per_atom} onselect={selectEnergySpecies} />
               </div>
-            {:else if activeTab === "forces"}
+            {:else if forceLike}
               <div class="full-span">
-                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference ‖F‖"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.axisLabel ?? forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : payload.units?.force} colors={barColors}>
+                <DiagnosticBars title="Error by bucket" xLabel={forceBucketX === "distance" ? "Min. neighbor distance" : "Reference ‖F‖"} rows={forceBuckets as unknown as Record<string, unknown>[]} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, ...(forceQtyMeta.signed ? [{ key: "mbe", label: "MBE" }] : [])]} yLabel={forceQtyMeta.axisLabel ?? forceQtyMeta.label} unit={forceQtyMeta.unit === "deg" ? "deg" : forcePayload?.units?.force} colors={barColors}>
                   {#snippet controls()}
                     <label>Quantity<SelectControl id="force-breakdown-quantity" bind:value={forceQuantity} options={FORCE_QUANTITIES} /></label>
                     <label>Bin by<SelectControl id="force-bin-by" bind:value={forceBucketX} options={[{ value: "magnitude", label: "Reference force magnitude", tex: FORCE_REFERENCE_MAGNITUDE_TEX }, ...(forceHasDistance ? [{ value: "distance" as const, label: "Min. neighbor distance" }] : [])]} /></label>
@@ -577,7 +593,7 @@
                 </DiagnosticBars>
               </div>
               <div class="full-span">
-                <SpeciesPeriodicTable title="Error by species" rows={speciesRows} unit={payload.units?.force} onselect={selectForceSpecies} />
+                <SpeciesPeriodicTable title="Error by species" rows={speciesRows} unit={forcePayload?.units?.force} onselect={selectForceSpecies} />
               </div>
             {:else}
               <DiagnosticBars title="Error by component" xLabel="Stress tensor component" rows={stressBars} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "mbe", label: "MBE" }]} yLabel="Stress error" unit={payload.units?.stress} colors={barColors} />
@@ -590,7 +606,7 @@
         <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Largest errors</h2></div></div>
         <div class="outlier-block">
           <div class="outlier-controls">
-            {#if activeTab === "forces"}
+            {#if forceLike}
               <div class="field">
                 <span class="field-label">Rank by<button type="button" class="help" aria-label="How outliers are ranked">?<span class="help-tip">Outliers are ranked by the absolute value of the selected quantity — the atoms with the largest deviation appear first.</span></button></span>
                 <SelectControl id="outlier-quantity" ariaLabel="Rank outliers by" bind:value={outlierField} options={FORCE_OUTLIER_QUANTITIES} />

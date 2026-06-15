@@ -1,4 +1,4 @@
-export type OutlierTableKey = "data" | "energy" | "forces" | "stress"
+export type OutlierTableKey = "data" | "energy" | "forces" | "stress" | "magnetic_forces"
 
 export interface OutlierColumn {
   key: string

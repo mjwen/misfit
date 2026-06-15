@@ -21,7 +21,7 @@ export interface Finding {
   target: Record<string, unknown>
 }
 
-export type DashboardTab = "overview" | "data" | "energy" | "forces" | "stress"
+export type DashboardTab = "overview" | "data" | "energy" | "forces" | "stress" | "magnetic_forces"
 
 export interface EnergyPlots {
   pred_per_atom: number[]
@@ -78,6 +78,15 @@ export interface AnalysisPayload {
     outliers?: Record<string, unknown>[]
   }
   forces?: {
+    metrics?: Metric[]
+    plots?: ForcePlots
+    auto_note?: string
+    outliers?: Record<string, unknown>[]
+  }
+  // Magnetic forces (−dE/dmagmom) are an optional per-atom vector field with the same
+  // shape as forces, present only when the dataset carries reference magnetic forces.
+  magnetic_forces?: {
+    available?: boolean
     metrics?: Metric[]
     plots?: ForcePlots
     auto_note?: string
@@ -175,24 +184,28 @@ function validateAlignedPlots(payload: AnalysisPayload) {
   ) {
     throw new Error("Energy metadata and reference arrays are misaligned.")
   }
-  const forces = payload.forces?.plots
-  if (
-    forces &&
-    (!forces.structures ||
-      [
-        forces.pred,
-        forces.ref_magnitude,
-        forces.pred_magnitude,
-        forces.structures,
-        forces.atoms,
-        forces.atomic_numbers,
-        forces.symbols,
-        forces.subsets,
-        forces.min_distances,
-      ].some((values) => values && values.length !== forces.ref.length))
-  ) {
-    throw new Error("Force plot and metadata arrays are misaligned.")
+  // Forces and magnetic forces share the same per-atom plot shape.
+  const checkForcePlots = (plots: ForcePlots | undefined, label: string) => {
+    if (
+      plots &&
+      (!plots.structures ||
+        [
+          plots.pred,
+          plots.ref_magnitude,
+          plots.pred_magnitude,
+          plots.structures,
+          plots.atoms,
+          plots.atomic_numbers,
+          plots.symbols,
+          plots.subsets,
+          plots.min_distances,
+        ].some((values) => values && values.length !== plots.ref.length))
+    ) {
+      throw new Error(`${label} plot and metadata arrays are misaligned.`)
+    }
   }
+  checkForcePlots(payload.forces?.plots, "Force")
+  checkForcePlots(payload.magnetic_forces?.plots, "Magnetic-force")
   const stress = payload.stress?.plots
   if (
     stress &&
