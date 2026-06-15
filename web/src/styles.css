@@ -17,8 +17,13 @@ main { padding-block: 2rem 5rem; transition: margin 180ms ease; }
 .dev-banner-close { margin-left: auto; flex: none; border: 0; border-radius: 0.4rem; padding: 0.1rem 0.4rem; background: transparent; color: #6b4a14; font-size: 1.2rem; line-height: 1; opacity: 0.65; }
 .dev-banner-close:hover, .dev-banner-close:focus-visible { opacity: 1; background: rgba(107, 74, 20, 0.1); }
 main.with-inspector { margin-right: min(34rem, 42vw); width: auto; margin-left: max(1rem, calc((100vw - 1380px) / 2)); }
-footer { display: flex; justify-content: flex-end; border-top: 1px solid #c9d2ca; padding-block: 1.4rem 2rem; color: #65736c; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; }
-footer a { color: #315140; text-underline-offset: 0.2em; }
+footer { display: flex; align-items: flex-start; justify-content: flex-end; gap: 0.7rem; border-top: 1px solid #c9d2ca; padding-block: 1.4rem 2rem; color: #65736c; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; }
+footer a { color: #315140; text-decoration: none; }
+footer a:hover, footer a:focus-visible { color: #1f382c; }
+.github-link { display: inline-flex; color: #65736c; transition: color 0.15s ease; }
+.github-link:hover { color: #315140; }
+.github-link svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.footer-credits { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; text-align: right; }
 .hero { display: grid; grid-template-columns: 1fr auto; gap: 3rem; align-items: end; padding-bottom: 3rem; border-bottom: 1px solid #c9d2ca; }
 .hero.compact { align-items: center; padding-bottom: 1.5rem; }
 .hero.compact h1 { max-width: none; font-size: clamp(2rem, 4vw, 3.5rem); }
