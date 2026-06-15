@@ -16,11 +16,11 @@ and write the combined records to `predictions.json`.
 ### CarNet example
 
 For CarNet models, Misfit provides a
-`examples/get_predictions.py` script that evaluates a checkpoint and writes the
-required predictions file:
+[`examples/get_predictions.py`](https://github.com/mjwen/misfit/blob/main/examples/get_predictions.py)
+script that evaluates a checkpoint and writes the required predictions file:
 
 ```shell
-python examples/get_predictions.py \
+python get_predictions.py \
   --checkpoint /path/to/checkpoint.ckpt \
   --test-json /path/to/test.json \
   --n-sample 2000 \

@@ -35,8 +35,8 @@ such as structure IDs and dataset subsets. See the [predictions format](predicti
 for the exact columns and `examples/predictions.json` for a small ready-to-run file.
 
 If you use CarNet, Misfit provides a
-`examples/get_predictions.py` script that evaluates a CarNet checkpoint and
-writes the required file.
+[`examples/get_predictions.py`](https://github.com/mjwen/misfit/blob/main/examples/get_predictions.py)
+script that evaluates a CarNet checkpoint and writes the required file.
 
 ## Step 2 — Analyze
 
@@ -68,9 +68,4 @@ development), see the [developer guide](../dev/install.md).
 Prefer a static, shareable report? `misfit plot --payload error_analysis_results/analysis_payload.json`
 renders a Markdown `report.md` plus PDF figures from the same payload.
 
-## Common options
-
-| Option | Step | Purpose |
-| --- | --- | --- |
-| `--top-outliers` | Analyze | Number of worst cases to include. |
-| `--energy-unit` / `--length-unit` | Analyze | Axis and label units; values are not converted. |
+See the [command-line guide](cli.md) for command options and help guidance.

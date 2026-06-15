@@ -16,6 +16,7 @@ project:
         - file: user/install.md
         - file: user/workflow.md
         - file: user/predictions.md
+        - file: user/cli.md
     - title: Developer Guide
       children:
         - file: dev/install.md

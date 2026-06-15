@@ -383,7 +383,7 @@
 <header>
   <a class="brand" href={baseUrl}>misfit</a>
   <span>Model Error Diagnostics</span>
-  <a class="header-docs" href={`${baseUrl}docs/`}>Docs</a>
+  <a class="header-docs" href={`${baseUrl}docs/`} rel="noreferrer" target="_blank">Docs</a>
 </header>
 
 <main class:with-inspector={inspectorRecords.length > 0}>
