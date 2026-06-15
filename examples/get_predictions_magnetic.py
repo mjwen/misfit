@@ -1,7 +1,7 @@
 """Generate predictions from a non-collinear magnetic CarNet checkpoint.
 
 This example loads ``InteratomicPotentialMagnetic`` and evaluates a dataset containing
-per-atom ``magmom`` vectors. It writes a copy of a sampled subset with ``pred_energy``,
+per-atom ``magmom`` vectors. It writes a copy of the dataset with ``pred_energy``,
 ``pred_forces``, and ``pred_stress`` / ``pred_magnetic_forces`` when the dataset carries
 the corresponding reference column (``stress`` / ``magnetic_forces``), where
 ``pred_magnetic_forces = -dE/dmagmom``.
@@ -15,11 +15,11 @@ Example::
 
     python examples/get_predictions_magnetic.py \\
         --checkpoint ckpt.ckpt --test-json test.json \\
-        --n-sample 2000 --device cpu \\
+        --device cpu \\
         --out error_analysis_results/magnetic_predictions.json
 
-Key knobs: ``--n-sample`` (structures sampled), ``--device``, ``--no-stress`` (skip
-stress evaluation).
+Key knobs: ``--n-sample`` (optionally sample structures), ``--device``, ``--no-stress``
+(skip stress evaluation).
 """
 
 from __future__ import annotations
@@ -53,7 +53,11 @@ def parse_args():
     )
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--test-json", required=True)
-    p.add_argument("--n-sample", type=int, default=2000)
+    p.add_argument(
+        "--n-sample",
+        type=int,
+        help="Randomly sample this many structures (default: use all structures).",
+    )
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--device", default="cpu")
@@ -208,12 +212,20 @@ def main():
         )
         df = df[in_domain].reset_index(drop=True)
 
-    # --- sample the (large) test set; write a clean copy for DatasetIP to process ---
-    n = min(args.n_sample, len(df))
-    df_s = df.sample(n=n, random_state=args.seed).reset_index(drop=True)
+    # Write a clean copy for DatasetIP to process, optionally sampling large datasets.
+    if args.n_sample is None:
+        df_s = df.reset_index(drop=True)
+    else:
+        if args.n_sample < 1:
+            raise ValueError("--n-sample must be a positive integer.")
+        df_s = df.sample(
+            n=min(args.n_sample, len(df)), random_state=args.seed
+        ).reset_index(drop=True)
+    n = len(df_s)
     tmp_json = (out.parent / "_sample.json").resolve()
     df_s.to_json(tmp_json)
-    print(f"[info] sampled {n}/{len(df)} structures -> {tmp_json}")
+    action = "using all" if args.n_sample is None else "sampled"
+    print(f"[info] {action} {n}/{len(df)} structures -> {tmp_json}")
 
     # Always start from a clean cache so a re-run never reuses stale processed graphs
     # (DatasetIP caches by filename and skips reprocessing if the cache exists, which

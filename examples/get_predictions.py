@@ -2,8 +2,8 @@
 
 This script does the expensive work. It uses the installed ``carnet`` package to load a
 trained interatomic-potential checkpoint, recomputes energy/forces/stress with the
-model's own forward + ``autograd`` over a sampled subset of the test set, and writes a
-**copy of that subset in the same JSON format as the input dataset**, with the raw
+model's own forward + ``autograd`` over the test set, and writes a **copy in the same
+JSON format as the input dataset**, with the raw
 predictions inserted as extra columns ``pred_energy`` / ``pred_forces`` /
 ``pred_stress`` (no errors computed -- that is the job of ``analyze_errors.py``).
 
@@ -16,10 +16,10 @@ Example::
 
     python examples/get_predictions.py \\
         --checkpoint ckpt.ckpt --test-json test.json \\
-        --n-sample 2000 --device cpu --out error_analysis_results/predictions.json
+        --device cpu --out error_analysis_results/predictions.json
 
-Key knobs: ``--n-sample`` (structures sampled), ``--device``, ``--no-stress`` (skip
-stress evaluation).
+Key knobs: ``--n-sample`` (optionally sample structures), ``--device``, ``--no-stress``
+(skip stress evaluation).
 """
 
 from __future__ import annotations
@@ -53,7 +53,11 @@ def parse_args():
     )
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--test-json", required=True)
-    p.add_argument("--n-sample", type=int, default=2000)
+    p.add_argument(
+        "--n-sample",
+        type=int,
+        help="Randomly sample this many structures (default: use all structures).",
+    )
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--device", default="cpu")
@@ -179,12 +183,20 @@ def main():
         )
         df = df[in_domain].reset_index(drop=True)
 
-    # --- sample the (large) test set; write a clean copy for DatasetIP to process ---
-    n = min(args.n_sample, len(df))
-    df_s = df.sample(n=n, random_state=args.seed).reset_index(drop=True)
+    # Write a clean copy for DatasetIP to process, optionally sampling large datasets.
+    if args.n_sample is None:
+        df_s = df.reset_index(drop=True)
+    else:
+        if args.n_sample < 1:
+            raise ValueError("--n-sample must be a positive integer.")
+        df_s = df.sample(
+            n=min(args.n_sample, len(df)), random_state=args.seed
+        ).reset_index(drop=True)
+    n = len(df_s)
     tmp_json = (out.parent / "_sample.json").resolve()
     df_s.to_json(tmp_json)
-    print(f"[info] sampled {n}/{len(df)} structures -> {tmp_json}")
+    action = "using all" if args.n_sample is None else "sampled"
+    print(f"[info] {action} {n}/{len(df)} structures -> {tmp_json}")
 
     # Always start from a clean cache so a re-run never reuses stale processed graphs
     # (DatasetIP caches by filename and skips reprocessing if the cache exists, which

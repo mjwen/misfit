@@ -23,9 +23,11 @@ script that evaluates a checkpoint and writes the required predictions file:
 python get_predictions.py \
   --checkpoint /path/to/checkpoint.ckpt \
   --test-json /path/to/test.json \
-  --n-sample 2000 \
   --device cpu
 ```
+
+The script evaluates all structures by default. Pass `--n-sample N` to evaluate a
+random sample instead.
 
 ## Layout
 
