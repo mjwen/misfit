@@ -75,6 +75,8 @@
     forces: [],
     stress: [],
     data: [],
+    data_structure: [],
+    data_stress: [],
     magnetic_forces: [],
   })
 

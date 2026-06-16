@@ -9,6 +9,7 @@ export function availableReferenceQuantities(payload: AnalysisPayload): Referenc
   const hasForces = Boolean(payload.forces?.plots?.ref?.length)
   const hasDistance = (payload.forces?.plots?.min_distances ?? []).some((value) => typeof value === "number")
   const hasStress = payload.stress?.available === true && Boolean(payload.stress?.plots?.ref_components?.length)
+  const hasMagmom = payload.reference_magmom?.available === true && Boolean(payload.reference_magmom?.plots?.ref?.length)
   const hasEnergy = Boolean(payload.energy?.plots?.ref_per_atom?.length)
   const hasAtomCounts =
     hasEnergy && payload.energy?.plots?.n_atoms?.length === payload.energy?.plots?.ref_per_atom.length
@@ -18,6 +19,7 @@ export function availableReferenceQuantities(payload: AnalysisPayload): Referenc
     if (quantity.value === "n_atoms") return hasAtomCounts
     if (quantity.base === "force") return hasForces
     if (quantity.base === "stress") return hasStress
+    if (quantity.base === "magmom") return hasMagmom
 
     return hasEnergy
   })
@@ -61,6 +63,22 @@ export function referenceRecords(
           (!subset || record.subset === subset) &&
           (!species || structureHasSpecies(payload, record.structure, species)),
       )
+  }
+  if (base === "magmom") {
+    const plots = payload.reference_magmom?.plots
+    if (!plots) return []
+
+    return plots.ref.map((reference, index) => ({
+      structure: plots.structures[index],
+      atom: plots.atoms?.[index] ?? index,
+      species: plots.symbols?.[index],
+      subset: plots.subsets?.[index],
+      min_distance: plots.min_distances?.[index],
+      magmom_magnitude_reference: plots.ref_magnitude[index],
+      mx_reference: reference[0],
+      my_reference: reference[1],
+      mz_reference: reference[2],
+    })).filter((record) => (!subset || record.subset === subset) && (!species || record.species === species))
   }
   const plots = payload.forces?.plots
   if (!plots) return []
@@ -147,9 +165,31 @@ export interface CoverageRow {
   structures: number
   mean: number
   median: number
+  mean_magmom?: number
+  median_magmom?: number
 }
 
-export function referenceCoverageRows(records: DashboardRecord[]): CoverageRow[] {
+// Group a per-atom magnitude value by element symbol, skipping non-finite entries.
+function magnitudesBySymbol(records: DashboardRecord[], key: string): Map<string, number[]> {
+  const bySymbol = new Map<string, number[]>()
+  for (const record of records) {
+    const symbol = record.species
+    const magnitude = Number(record[key])
+    if (!symbol || !Number.isFinite(magnitude)) continue
+    const values = bySymbol.get(symbol) ?? []
+    values.push(magnitude)
+    bySymbol.set(symbol, values)
+  }
+
+  return bySymbol
+}
+
+// Per-element coverage from force records, optionally enriched with mean/median input
+// magmom magnitude (‖M‖) when reference magmom records are supplied.
+export function referenceCoverageRows(
+  records: DashboardRecord[],
+  magmomRecords: DashboardRecord[] = [],
+): CoverageRow[] {
   const aggregate = new Map<string, { magnitudes: number[]; structures: Set<number> }>()
   for (const record of records) {
     const symbol = record.species
@@ -160,14 +200,22 @@ export function referenceCoverageRows(records: DashboardRecord[]): CoverageRow[]
     entry.structures.add(record.structure)
     aggregate.set(symbol, entry)
   }
+  const magmomBySymbol = magnitudesBySymbol(magmomRecords, "magmom_magnitude_reference")
 
-  return [...aggregate.entries()].map(([symbol, { magnitudes, structures }]) => ({
-    symbol,
-    count: magnitudes.length,
-    structures: structures.size,
-    mean: magnitudes.reduce((sum, value) => sum + value, 0) / magnitudes.length,
-    median: median(magnitudes),
-  }))
+  return [...aggregate.entries()].map(([symbol, { magnitudes, structures }]) => {
+    const magmoms = magmomBySymbol.get(symbol)
+
+    return {
+      symbol,
+      count: magnitudes.length,
+      structures: structures.size,
+      mean: magnitudes.reduce((sum, value) => sum + value, 0) / magnitudes.length,
+      median: median(magnitudes),
+      ...(magmoms?.length
+        ? { mean_magmom: magmoms.reduce((sum, value) => sum + value, 0) / magmoms.length, median_magmom: median(magmoms) }
+        : {}),
+    }
+  })
 }
 
 export function referenceScatter(

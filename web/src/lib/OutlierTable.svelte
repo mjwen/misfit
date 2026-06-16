@@ -8,7 +8,7 @@
     property,
     records,
     columns,
-    orders = $bindable({ data: [], energy: [], forces: [], stress: [], magnetic_forces: [] }),
+    orders = $bindable({ data: [], data_structure: [], data_stress: [], energy: [], forces: [], stress: [], magnetic_forces: [] }),
     onselect,
   }: {
     // Identifies which tab's column order to persist (e.g. "energy", "data"); not constrained
@@ -39,6 +39,7 @@
 
   function value(record: DashboardRecord, column: OutlierColumn): string {
     const raw = record[column.key]
+    if (column.integer) return typeof raw === "number" ? Math.round(raw).toLocaleString() : "—"
     if (column.numeric) return formatMetric(typeof raw === "number" ? raw : undefined)
 
     return raw == null || raw === "" ? "—" : String(raw)

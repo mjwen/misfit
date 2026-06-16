@@ -10,7 +10,7 @@
     referenceStats,
     referenceUnit,
   } from "./dataAuditAdapters"
-  import { referenceColumns } from "./dataAuditPresentation"
+  import { referenceGroupColumns } from "./dataAuditPresentation"
   import type { AnalysisPayload } from "./payload"
   import { formatMetric } from "./payload"
   import type { OutlierTableKey } from "./outliers"
@@ -42,9 +42,15 @@
   let quantityValue = $state("energy_per_atom")
   let scatterX = $state("min_distance")
   let scatterY = $state("force_magnitude")
-  let rowCount = $state(10)
   let scheme = $state("interpolateMagma")
   let scale: "linear" | "log" = $state("log")
+  // The outlier tables are split by granularity (per-atom vs per-structure, plus stress
+  // when present); each has its own rank-by quantity and row count.
+  let atomRankBy = $state("force_magnitude")
+  let structRankBy = $state("energy_per_atom")
+  let atomRowCount = $state(10)
+  let structRowCount = $state(10)
+  let stressRowCount = $state(10)
 
   const quantities = $derived(availableReferenceQuantities(payload))
   const options = $derived(
@@ -67,11 +73,49 @@
   const quantity = $derived(quantities.find((item) => item.value === quantityValue) ?? quantities[0])
   const activeRecords = $derived(quantity ? referenceRecords(payload, quantity.base, subset, species) : [])
   const forceRecords = $derived(referenceRecords(payload, "force", subset, species))
+  const hasMagmom = $derived(payload.reference_magmom?.available === true)
+  const magmomRecords = $derived(hasMagmom ? referenceRecords(payload, "magmom", subset, species) : [])
   const distribution = $derived(quantity ? referenceDistribution(payload, quantity, activeRecords) : null)
   const stats = $derived(distribution ? referenceStats(distribution.values) : null)
-  const outliers = $derived(quantity ? referenceOutliers(activeRecords, quantity, rowCount) : [])
-  const columns = $derived(quantity ? referenceColumns(quantity, hasSubsets) : [])
-  const coverageRows = $derived(referenceCoverageRows(forceRecords) as unknown as Record<string, unknown>[])
+  const coverageRows = $derived(referenceCoverageRows(forceRecords, magmomRecords) as unknown as Record<string, unknown>[])
+  // Force and magmom share atom ordering; merge them by structure+atom into one per-atom
+  // record so the correlation scatter and the per-atom outlier table can pair any two
+  // per-atom quantities, including ‖M‖ vs force or min-distance.
+  const atomRecords = $derived.by(() => {
+    if (!magmomRecords.length) return forceRecords
+    const byKey = new Map(magmomRecords.map((record) => [`${record.structure}-${record.atom}`, record]))
+
+    return forceRecords.map((record) => ({ ...record, ...(byKey.get(`${record.structure}-${record.atom}`) ?? {}) }))
+  })
+  // Outlier tables, one per granularity. Per-atom holds force + magmom + min-distance;
+  // per-structure holds energy/atom + atom count; stress (per tensor component) is its own.
+  const structureQuantities = $derived(quantities.filter((item) => item.level === "structure" && item.base !== "stress"))
+  const stressQuantities = $derived(quantities.filter((item) => item.base === "stress"))
+  const rankOptions = (items: typeof quantities) =>
+    items.map((item) => ({ value: item.value, label: item.label, tex: item.tex }))
+  const atomRankQuantity = $derived(atomQuantities.find((item) => item.value === atomRankBy) ?? atomQuantities[0])
+  const structRankQuantity = $derived(structureQuantities.find((item) => item.value === structRankBy) ?? structureQuantities[0])
+  const structRecords = $derived(structureQuantities.length ? referenceRecords(payload, "energy", subset, species) : [])
+  const stressRecords = $derived(stressQuantities.length ? referenceRecords(payload, "stress", subset, species) : [])
+  const atomOutliers = $derived(atomRankQuantity ? referenceOutliers(atomRecords, atomRankQuantity, atomRowCount) : [])
+  const structOutliers = $derived(structRankQuantity ? referenceOutliers(structRecords, structRankQuantity, structRowCount) : [])
+  const stressOutliers = $derived(stressQuantities.length ? referenceOutliers(stressRecords, stressQuantities[0], stressRowCount) : [])
+  const atomColumns = $derived(referenceGroupColumns(atomQuantities, hasSubsets))
+  const structColumns = $derived(referenceGroupColumns(structureQuantities, hasSubsets))
+  const stressColumns = $derived(referenceGroupColumns(stressQuantities, hasSubsets))
+  const magmomUnit = $derived(payload.units?.magmom)
+  const coverageMetricOptions = $derived([
+    { value: "count", label: "Atoms", log: true, unitless: true, help: "Number of atoms of this element across the dataset." },
+    { value: "structures", label: "Structures", log: true, unitless: true, help: "Number of distinct structures that contain this element." },
+    { value: "mean", label: "Mean ‖F‖", help: "Mean reference force magnitude over this element's atoms." },
+    { value: "median", label: "Median ‖F‖", help: "Median reference force magnitude over this element's atoms." },
+    ...(hasMagmom
+      ? [
+          { value: "mean_magmom", label: "Mean ‖M‖", unit: magmomUnit, help: "Mean input magnetic-moment magnitude over this element's atoms." },
+          { value: "median_magmom", label: "Median ‖M‖", unit: magmomUnit, help: "Median input magnetic-moment magnitude over this element's atoms." },
+        ]
+      : []),
+  ])
   const definitions = $derived(
     quantities.map((item) => ({
       tex: katex.renderToString(item.tex, { displayMode: false, throwOnError: false }),
@@ -82,12 +126,22 @@
   const xQuantity = $derived(atomQuantities.find((item) => item.value === scatterX) ?? atomQuantities[0])
   const yQuantity = $derived(atomQuantities.find((item) => item.value === scatterY) ?? atomQuantities[0])
   const scatter = $derived(
-    xQuantity && yQuantity ? referenceScatter(payload, forceRecords, xQuantity, yQuantity) : null,
+    xQuantity && yQuantity ? referenceScatter(payload, atomRecords, xQuantity, yQuantity) : null,
   )
 
   $effect(() => {
     if (quantities.length && !quantities.some((item) => item.value === quantityValue)) {
       quantityValue = quantities[0].value
+    }
+  })
+  $effect(() => {
+    if (atomQuantities.length && !atomQuantities.some((item) => item.value === atomRankBy)) {
+      atomRankBy = atomQuantities[0].value
+    }
+  })
+  $effect(() => {
+    if (structureQuantities.length && !structureQuantities.some((item) => item.value === structRankBy)) {
+      structRankBy = structureQuantities[0].value
     }
   })
   $effect(() => {
@@ -148,12 +202,7 @@
         title="Coverage by species"
         rows={coverageRows}
         unit={payload.units?.force}
-        metricOptions={[
-          { value: "count", label: "Atoms", log: true, unitless: true, help: "Number of atoms of this element across the dataset." },
-          { value: "structures", label: "Structures", log: true, unitless: true, help: "Number of distinct structures that contain this element." },
-          { value: "mean", label: "Mean ‖F‖", help: "Mean reference force magnitude over this element's atoms." },
-          { value: "median", label: "Median ‖F‖", help: "Median reference force magnitude over this element's atoms." },
-        ]}
+        metricOptions={coverageMetricOptions}
         onselect={selectCoverageSpecies}
       />
     </div>
@@ -181,15 +230,65 @@
 
 <section class="section-card">
   <div class="section-heading"><div><p class="eyebrow">Suspicious points</p><h2>Most extreme reference values</h2></div></div>
-  <div class="outlier-block">
-    <div class="outlier-controls"><NumberSlider label="Rows" bind:value={rowCount} min={10} max={100} /></div>
-    <OutlierTable property="data" records={outliers} columns={columns} bind:orders onselect={(record) => onselect("Selected record", [record])} />
-  </div>
+  <p class="auto-note">Each table lists the records with the most extreme reference values, showing every reference value at that granularity. Pick which quantity to rank by — outliers are ordered by the largest deviation from the mean (smallest first for minimum neighbor distance).</p>
+
+  {#if atomQuantities.length}
+    <div class="outlier-block outlier-group">
+      <h3>Per-atom quantities</h3>
+      <div class="outlier-controls">
+        <div class="field">
+          <span class="field-label">Rank by</span>
+          <SelectControl id="atom-rank" ariaLabel="Rank per-atom outliers by" bind:value={atomRankBy} options={rankOptions(atomQuantities)} />
+        </div>
+        <NumberSlider label="Rows" bind:value={atomRowCount} min={10} max={100} />
+      </div>
+      <OutlierTable property="data" records={atomOutliers} columns={atomColumns} bind:orders onselect={(record) => onselect("Selected record", [record])} />
+    </div>
+  {/if}
+
+  {#if structureQuantities.length}
+    <div class="outlier-block outlier-group">
+      <h3>Per-structure quantities</h3>
+      <div class="outlier-controls">
+        <div class="field">
+          <span class="field-label">Rank by</span>
+          <SelectControl id="struct-rank" ariaLabel="Rank per-structure outliers by" bind:value={structRankBy} options={rankOptions(structureQuantities)} />
+        </div>
+        <NumberSlider label="Rows" bind:value={structRowCount} min={10} max={100} />
+      </div>
+      <OutlierTable property="data_structure" records={structOutliers} columns={structColumns} bind:orders onselect={(record) => onselect("Selected record", [record])} />
+    </div>
+  {/if}
+
+  {#if stressQuantities.length}
+    <div class="outlier-block outlier-group">
+      <h3>Stress components</h3>
+      <div class="outlier-controls"><NumberSlider label="Rows" bind:value={stressRowCount} min={10} max={100} /></div>
+      <OutlierTable property="data_stress" records={stressOutliers} columns={stressColumns} bind:orders onselect={(record) => onselect("Selected record", [record])} />
+    </div>
+  {/if}
 </section>
 
 <style>
+  /* Start from a single parity/residual panel width — one column of the two-column
+     .plot-pair grid (gap 1.4rem), i.e. (100% − 1.4rem) / 2 — then widen it by 20%.
+     Collapses to full width at the same breakpoint where .plot-pair drops to one column. */
   .correlation {
-    max-width: 62rem;
+    width: calc((100% - 1.4rem) / 2 * 1.2);
     margin-inline: auto;
+  }
+  @media (max-width: 1000px) {
+    .correlation {
+      width: 100%;
+    }
+  }
+  /* Space the stacked outlier tables apart and give each heading breathing room so it
+     never crowds the table above it. */
+  .outlier-group {
+    margin-top: 3rem;
+  }
+  .outlier-group h3 {
+    margin: 0 0 0.9rem;
+    text-align: center;
   }
 </style>

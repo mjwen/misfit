@@ -8,6 +8,7 @@ const server = await createServer({
   appType: "custom",
 })
 const audit = await server.ssrLoadModule("/src/lib/dataAuditAdapters.ts")
+const presentation = await server.ssrLoadModule("/src/lib/dataAuditPresentation.ts")
 const payloadModule = await server.ssrLoadModule("/src/lib/payload.ts")
 const scatter = await server.ssrLoadModule("/src/lib/scatter.ts")
 
@@ -68,6 +69,59 @@ test("reference coverage honors subset and species filters", () => {
   assert.deepEqual(audit.referenceCoverageRows(oxygenRecords), [
     { symbol: "O", count: 2, structures: 2, mean: 2.5, median: 2.5 },
   ])
+})
+
+test("input magmom is exposed as reference quantities and enriches coverage", () => {
+  const withMagmom = structuredClone(basePayload)
+  withMagmom.reference_magmom = {
+    available: true,
+    plots: {
+      ref: [[0, 0, 3], [0, 0, 1], [0, 0, 5]],
+      ref_magnitude: [3, 1, 5],
+      structures: [10, 10, 11],
+      atoms: [0, 1, 0],
+      symbols: ["Si", "O", "O"],
+      subsets: ["train", "train", "test"],
+      min_distances: [2, 1.5, 1],
+    },
+  }
+
+  const quantities = audit.availableReferenceQuantities(withMagmom)
+  assert.deepEqual(
+    quantities.filter((quantity) => quantity.base === "magmom").map((quantity) => quantity.value),
+    ["magmom_magnitude", "mx", "my", "mz"],
+  )
+
+  const magmomRecords = audit.referenceRecords(withMagmom, "magmom", "", "")
+  assert.equal(magmomRecords.length, 3)
+  assert.deepEqual(magmomRecords[2], {
+    structure: 11,
+    atom: 0,
+    species: "O",
+    subset: "test",
+    min_distance: 1,
+    magmom_magnitude_reference: 5,
+    mx_reference: 0,
+    my_reference: 0,
+    mz_reference: 5,
+  })
+
+  const forceRecords = audit.referenceRecords(withMagmom, "force", "", "")
+  assert.deepEqual(audit.referenceCoverageRows(forceRecords, magmomRecords), [
+    { symbol: "Si", count: 1, structures: 1, mean: 1, median: 1, mean_magmom: 3, median_magmom: 3 },
+    { symbol: "O", count: 2, structures: 2, mean: 2.5, median: 2.5, mean_magmom: 3, median_magmom: 3 },
+  ])
+})
+
+test("per-atom outlier columns expose every per-atom reference value at once", () => {
+  const atomQuantities = presentation.REFERENCE_QUANTITIES.filter((quantity) => quantity.level === "atom")
+  const columns = presentation.referenceGroupColumns(atomQuantities, true)
+  const keys = columns.map((column) => column.key)
+
+  // Leading identity columns, then one value column per per-atom quantity (force, magmom,
+  // min distance) so the table shows all per-atom reference values together.
+  assert.deepEqual(keys.slice(0, 4), ["structure", "subset", "atom", "species"])
+  for (const quantity of atomQuantities) assert.ok(keys.includes(quantity.valueKey), `missing ${quantity.valueKey}`)
 })
 
 test("atoms per structure is exposed only with aligned metadata", () => {

@@ -45,6 +45,19 @@ export interface ForcePlots {
   min_distances?: (number | null)[]
 }
 
+// Input magmom M is a reference-only per-atom vector field (no prediction), so it shares
+// the force per-atom shape minus the prediction arrays.
+export interface MagmomPlots {
+  ref: number[][]
+  ref_magnitude: number[]
+  structures: number[]
+  atoms?: number[]
+  atomic_numbers?: number[]
+  symbols?: string[]
+  subsets?: (string | null)[]
+  min_distances?: (number | null)[]
+}
+
 export interface StressPlots {
   ref_components: number[]
   pred_components: number[]
@@ -91,6 +104,11 @@ export interface AnalysisPayload {
     plots?: ForcePlots
     auto_note?: string
     outliers?: Record<string, unknown>[]
+  }
+  // Input magmom M, analyzed as reference-only data for the data-audit views.
+  reference_magmom?: {
+    available?: boolean
+    plots?: MagmomPlots
   }
   subsets?: {
     rows?: Record<string, unknown>[]
@@ -206,6 +224,15 @@ function validateAlignedPlots(payload: AnalysisPayload) {
   }
   checkForcePlots(payload.forces?.plots, "Force")
   checkForcePlots(payload.magnetic_forces?.plots, "Magnetic-force")
+  const magmom = payload.reference_magmom?.plots
+  if (
+    magmom &&
+    [magmom.ref_magnitude, magmom.structures, magmom.atoms, magmom.atomic_numbers, magmom.symbols, magmom.subsets, magmom.min_distances].some(
+      (values) => values && values.length !== magmom.ref.length,
+    )
+  ) {
+    throw new Error("Magmom plot and metadata arrays are misaligned.")
+  }
   const stress = payload.stress?.plots
   if (
     stress &&

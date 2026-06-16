@@ -44,6 +44,7 @@ from carnet.model.ip import InteratomicPotential
 from carnet.model.pl.pl_ip import InteratomicPotentialLitModule
 from carnet.model.pl.utils import load_model
 from torch_geometric.loader.dataloader import DataLoader
+from tqdm import tqdm
 
 
 def parse_args():
@@ -93,7 +94,7 @@ def run_eval(model, loader, device, get_edge_vec_batch, with_stress):
         the dump mirrors the reference ``stress`` column instead of storing wrong values.
     """
     e_out, f_out, s_out = [], [], []
-    for batch in loader:
+    for batch in tqdm(loader, desc="Predicting", unit="batch"):
         batch = batch.to(device)
         pos = batch.pos.detach().clone().requires_grad_(True)
         cell = None

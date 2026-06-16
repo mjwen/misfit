@@ -277,6 +277,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     force_unit = f"{energy_unit}/{length_unit}"
     stress_unit = f"{energy_unit}/{length_unit}³"
     magnetic_force_unit = f"{energy_unit}/μB"
+    magmom_unit = "μB"
 
     n_at = torch.tensor([len(c) for c in df["coords"]], dtype=torch.float64)
     e_ref = torch.tensor(df["energy"].to_list(), dtype=torch.float64)
@@ -543,6 +544,32 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             },
         }
 
+    # Input magmom M is an optional per-atom reference vector field -- the magnetic moment
+    # fed to a magnetic potential, not a model output. It is analyzed as reference-only
+    # data (there is no magmom prediction) so the data-audit views can inspect ‖M‖ and its
+    # Cartesian components before fitting. We surface it only when the dataset carries a
+    # `magmom` column of per-atom 3-vectors and at least one atom is actually magnetized,
+    # reusing the shared atom indexing (struct, atom_index, z, mind).
+    reference_magmom: dict[str, Any] = {"available": False}
+    if "magmom" in df.columns:
+        m_ref = torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["magmom"]])
+        well_shaped = m_ref.ndim == 2 and m_ref.shape == (len(z), 3)
+        m_mag = m_ref.norm(dim=-1) if well_shaped else None
+        if m_mag is not None and bool((m_mag > 0).any()):
+            reference_magmom = {
+                "available": True,
+                "plots": {
+                    "ref": _jsonify(m_ref),
+                    "ref_magnitude": _jsonify(m_mag),
+                    "structures": _jsonify(struct),
+                    "atoms": _jsonify(atom_index),
+                    "atomic_numbers": _jsonify(z),
+                    "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
+                    **({"subsets": atom_subsets} if "subset" in df.columns else {}),
+                    **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
+                },
+            }
+
     fm = torch.isfinite(mind)
     numerical_buckets = []
     if int(fm.sum()) > 0:
@@ -655,6 +682,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             "force": force_unit,
             "stress": stress_unit,
             "magnetic_force": magnetic_force_unit,
+            "magmom": magmom_unit,
         },
         "metric_guide": METRIC_GUIDE,
         "findings": findings,
@@ -707,6 +735,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
         "subsets": subsets,
         "stress": stress,
         "magnetic_forces": magnetic_forces,
+        "reference_magmom": reference_magmom,
         "numerical_health": {
             "nan_inf_predicted_forces": n_bad_forces,
             "min_distance_buckets": numerical_buckets,

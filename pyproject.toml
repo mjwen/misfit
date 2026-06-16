@@ -15,6 +15,7 @@ dependencies = [
     "numpy",
     "pandas",
     "torch",
+    "tqdm",
 ]
 
 [project.optional-dependencies]

@@ -44,6 +44,7 @@ from carnet.model.ip import InteratomicPotentialMagnetic
 from carnet.model.pl.pl_ip import InteratomicPotentialLitModule
 from carnet.model.pl.utils import load_model
 from torch_geometric.loader.dataloader import DataLoader
+from tqdm import tqdm
 
 
 def parse_args():
@@ -94,7 +95,7 @@ def run_eval(
         structure; stress contains one ``(3, 3)`` list per structure or is ``None``.
     """
     e_out, f_out, s_out, mf_out = [], [], [], []
-    for batch in loader:
+    for batch in tqdm(loader, desc="Predicting", unit="batch"):
         batch = batch.to(device)
         pos = batch.pos.detach().clone().requires_grad_(True)
         magmom = batch.y["magmom"].detach().clone().requires_grad_(True)

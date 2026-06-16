@@ -14,6 +14,7 @@
     diverging?: boolean
     log?: boolean
     unitless?: boolean
+    unit?: string // overrides the component-level `unit` (e.g. ‖M‖ metrics in µB)
     help?: string // one-line explanation shown in the Metric help tooltip
   }
 
@@ -88,7 +89,8 @@
     activeOption.diverging ? [-divergingMax, divergingMax] : [null, null],
   )
   const metricLabel = $derived(activeOption.label)
-  const colorBarTitle = $derived(activeOption.unitless || !unit ? metricLabel : `${metricLabel} (${unit})`)
+  const activeUnit = $derived(activeOption.unit ?? unit)
+  const colorBarTitle = $derived(activeOption.unitless || !activeUnit ? metricLabel : `${metricLabel} (${activeUnit})`)
   const metricHelp = $derived(metricOptions.filter((option) => option.help))
 
   function format(value: unknown): string {
@@ -149,7 +151,7 @@
             <strong>{element.name} ({element.symbol})</strong>
             {#if row}
               {#each metricOptions as option}
-                <span>{option.label}: {format(row[option.value])}{unit && !option.unitless ? ` ${unit}` : ""}</span>
+                <span>{option.label}: {format(row[option.value])}{(option.unit ?? unit) && !option.unitless ? ` ${option.unit ?? unit}` : ""}</span>
               {/each}
             {:else}
               <span class="muted">Not in dataset</span>
