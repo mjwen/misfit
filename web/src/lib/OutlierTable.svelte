@@ -39,6 +39,8 @@
 
   function value(record: DashboardRecord, column: OutlierColumn): string {
     const raw = record[column.key]
+    // Atom indices are stored 0-based; show them 1-based everywhere they appear.
+    if (column.key === "atom") return typeof raw === "number" ? (raw + 1).toLocaleString() : "—"
     if (column.integer) return typeof raw === "number" ? Math.round(raw).toLocaleString() : "—"
     if (column.numeric) return formatMetric(typeof raw === "number" ? raw : undefined)
 

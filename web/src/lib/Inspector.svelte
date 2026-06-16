@@ -232,6 +232,8 @@
 
   function renderRecordValue(key: string, value: unknown): string {
     if (typeof value !== "number") return String(value)
+    // Atom indices are stored 0-based; display them 1-based.
+    if (key === "atom") return (Math.round(value) + 1).toLocaleString()
     if (INTEGER_KEYS.has(key)) return Math.round(value).toLocaleString()
 
     return value.toPrecision(5)
@@ -272,7 +274,7 @@
     </div>
     {#if hoveredAtomVectors.length}
       <dl class="hover-readout">
-        <div class="hover-atom"><dt>Atom</dt><dd>{hoveredSiteLabel ?? hoveredSiteIdx}</dd></div>
+        <div class="hover-atom"><dt>Atom</dt><dd>{hoveredSiteLabel ?? (hoveredSiteIdx ?? 0) + 1}</dd></div>
         {#each hoveredAtomVectors as row}
           <div>
             <dt>{row.label}</dt>
