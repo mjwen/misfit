@@ -32,7 +32,6 @@
   import { categoricalPalettes } from "./lib/colorSchemes"
   import {
     loadDemoPayload,
-    metricValue,
     readPayload,
     type AnalysisPayload,
     type DashboardTab,
@@ -93,6 +92,16 @@
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
   const stressAvailable = $derived(payload?.stress?.available === true)
   const magneticAvailable = $derived(payload?.magnetic_forces?.available === true)
+  const dashboardTabs = $derived(
+    [
+      { value: "overview", label: "Overview" },
+      { value: "data", label: "Data audit" },
+      { value: "energy", label: "Energy" },
+      { value: "forces", label: "Forces" },
+      { value: "stress", label: "Stress" },
+      ...(magneticAvailable ? [{ value: "magnetic_forces", label: "Magnetic forces" }] : []),
+    ] as { value: DashboardTab; label: string }[],
+  )
   // Magnetic forces share the forces pipeline. When that tab is active, remap the payload so
   // every force adapter/component reads the magnetic_forces section and its unit unchanged,
   // and route the force-only code paths through `forceTab` ("forces").
@@ -144,7 +153,7 @@
     activeTab === "overview" || activeTab === "data" ? [] : outlierColumns(activeTab, subsets.length > 0),
   )
   const speciesRows = $derived(
-    forcePayload && forceLike ? (forceSpeciesRows(forcePayload) as unknown as Record<string, unknown>[]) : [],
+    forcePayload && forceLike ? (forceSpeciesRows(forcePayload, subset, species) as unknown as Record<string, unknown>[]) : [],
   )
   let forceBucketCount = $state(8)
   let forceQuantity = $state<ForceQuantity>("magnitude")
@@ -166,19 +175,19 @@
   let detailBucketCount = $state(2)
   let detailBucketStrategy = $state<BucketStrategy>("width")
   const energyBuckets = $derived(
-    payload && activeTab === "energy" ? energyErrorBuckets(payload, energyBucketCount, energyBucketX, subset) : [],
+    payload && activeTab === "energy" ? energyErrorBuckets(payload, energyBucketCount, energyBucketX, subset, species) : [],
   )
   const energySpecies = $derived(
-    payload && activeTab === "energy" ? (energySpeciesRows(payload) as unknown as Record<string, unknown>[]) : [],
+    payload && activeTab === "energy" ? (energySpeciesRows(payload, subset, species) as unknown as Record<string, unknown>[]) : [],
   )
   const tabMetrics = $derived(
     !payload || activeTab === "overview" || activeTab === "data"
       ? []
       : activeTab === "energy"
-        ? energyMetricsRows(payload)
+        ? energyMetricsRows(payload, subset, species)
         : forceLike && forcePayload
-          ? forceMetricsRows(forcePayload)
-          : stressMetricsRows(payload),
+          ? forceMetricsRows(forcePayload, subset, species)
+          : stressMetricsRows(payload, subset, species),
   )
   const tabMetricsUnit = $derived(
     activeTab === "energy" ? payload?.units?.energy_per_atom : forceLike ? forcePayload?.units?.force : payload?.units?.stress,
@@ -280,9 +289,14 @@
   // table, minus the pooled "All components" row.
   const stressBars = $derived(
     payload && activeTab === "stress"
-      ? (stressMetricsRows(payload).filter((row) => row.label !== "All components") as unknown as Record<string, unknown>[])
+      ? (stressMetricsRows(payload, subset, species).filter((row) => row.label !== "All components") as unknown as Record<string, unknown>[])
       : [],
   )
+  const overviewEnergyMetrics = $derived(payload ? energyMetricsRows(payload, subset, species) : [])
+  const overviewForceMetrics = $derived(payload ? forceMetricsRows(payload, subset, species) : [])
+  const overviewStressMetrics = $derived(payload ? stressMetricsRows(payload, subset, species) : [])
+  const overviewEnergyData = $derived(payload ? plotData(payload, "energy", forceView, subset, species) : null)
+  const overviewForceData = $derived(payload ? plotData(payload, "forces", "Magnitude", subset, species) : null)
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   const histogramData = $derived(
     forcePayload && activeTab !== "overview" && activeTab !== "data"
@@ -367,9 +381,14 @@
 
   function activateFinding(tab: DashboardTab, target: Record<string, unknown>) {
     if (tab === "stress" && !stressAvailable) return
+    if (tab === "magnetic_forces" && !magneticAvailable) return
     activeTab = tab
     detailTab = null
     if (target.kind === "species" && typeof target.value === "string") species = target.value
+  }
+
+  function metricFromRows(rows: { label: string; mae: number }[], label: string): number | null {
+    return rows.find((row) => row.label === label)?.mae ?? null
   }
 
   // Clicking a tile in the force per-species periodic table inspects that species' atoms.
@@ -444,8 +463,8 @@
   {#if payload}
     <section class="dashboard-controls">
       <nav class="tabs" aria-label="Dashboard sections">
-        {#each [{ value: "overview", label: "Overview" }, { value: "data", label: "Data audit" }, { value: "energy", label: "Energy" }, { value: "forces", label: "Forces" }, { value: "stress", label: "Stress" }, { value: "magnetic_forces", label: "Magnetic forces" }] as tab}
-          {@const unavailable = (tab.value === "stress" && !stressAvailable) || (tab.value === "magnetic_forces" && !magneticAvailable)}
+        {#each dashboardTabs as tab}
+          {@const unavailable = tab.value === "stress" && !stressAvailable}
           <button
             class:active={activeTab === tab.value}
             disabled={unavailable}
@@ -495,11 +514,11 @@
       </BucketScatterDetails>
     {:else if activeTab === "overview"}
       <MetricCards cards={[
-        { label: "Structures", value: payload.provenance.structures_analyzed, format: "integer" },
-        { label: "Atoms", value: payload.provenance.atoms_analyzed, format: "integer" },
-        { label: ENERGY.metricLabel, value: metricValue(payload.energy?.metrics, "MAE/atom"), unit: payload.units?.energy_per_atom },
-        { label: "Forces MAE", value: metricValue(payload.forces?.metrics, "per-component MAE"), unit: payload.units?.force },
-        { label: "Stress MAE", value: metricValue(payload.stress?.metrics, "per-component MAE"), unit: payload.units?.stress },
+        { label: "Structures", value: overviewEnergyData?.points.length ?? payload.provenance.structures_analyzed, format: "integer" },
+        { label: "Atoms", value: overviewForceData?.points.length ?? payload.provenance.atoms_analyzed, format: "integer" },
+        { label: ENERGY.metricLabel, value: metricFromRows(overviewEnergyMetrics, "Per atom"), unit: payload.units?.energy_per_atom },
+        { label: "Forces MAE", value: metricFromRows(overviewForceMetrics, "All components"), unit: payload.units?.force },
+        { label: "Stress MAE", value: metricFromRows(overviewStressMetrics, "All components"), unit: payload.units?.stress },
         { label: "Numerical health", value: (payload.numerical_health?.nan_inf_predicted_forces ?? 0) === 0 ? "Healthy" : "Needs attention" },
       ]} />
       <section class="section-card">

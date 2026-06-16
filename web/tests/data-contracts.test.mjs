@@ -8,6 +8,7 @@ const server = await createServer({
   appType: "custom",
 })
 const audit = await server.ssrLoadModule("/src/lib/dataAuditAdapters.ts")
+const adapters = await server.ssrLoadModule("/src/lib/adapters.ts")
 const presentation = await server.ssrLoadModule("/src/lib/dataAuditPresentation.ts")
 const payloadModule = await server.ssrLoadModule("/src/lib/payload.ts")
 const scatter = await server.ssrLoadModule("/src/lib/scatter.ts")
@@ -69,6 +70,22 @@ test("reference coverage honors subset and species filters", () => {
   assert.deepEqual(audit.referenceCoverageRows(oxygenRecords), [
     { symbol: "O", count: 2, structures: 2, mean: 2.5, median: 2.5 },
   ])
+})
+
+test("global filters apply to metric and breakdown summaries", () => {
+  const forceRows = adapters.forceMetricsRows(basePayload, "train", "O")
+  assert.equal(forceRows.find((row) => row.label === "All components")?.mae, 0)
+
+  const filteredEnergy = adapters.energyMetricsRows(basePayload, "test", "O")
+  assert.equal(filteredEnergy.length, 1)
+  assert.equal(filteredEnergy[0].mae, 0.10000000000000009)
+
+  const filteredEnergySpecies = adapters.energySpeciesRows(basePayload, "test", "O")
+  assert.deepEqual(filteredEnergySpecies.map((row) => row.symbol), ["O"])
+
+  const filteredForceSpecies = adapters.forceSpeciesRows(basePayload, "train", "O")
+  assert.deepEqual(filteredForceSpecies.map((row) => row.symbol), ["O"])
+  assert.equal(filteredForceSpecies[0].count, 1)
 })
 
 test("input magmom is exposed as reference quantities and enriches coverage", () => {

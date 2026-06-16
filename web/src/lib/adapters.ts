@@ -387,13 +387,15 @@ const magnitudeRow = (label: string, acc: Accumulator, unit?: string): MetricRow
 // decomposition relative to the reference force: parallel error (err·F̂_ref),
 // perpendicular error magnitude, and angle (deg, only for |F_ref| > 0.1). Mirrors the
 // definitions in the Python analyze_errors. Single pass over the (global) force arrays.
-export function forceMetricsRows(payload: AnalysisPayload): MetricRow[] {
+export function forceMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length) return []
   const mag = newAcc(), comp = newAcc()
   const axes = [newAcc(), newAcc(), newAcc()]
   const parallel = newAcc(), perpendicular = newAcc(), angle = newAcc()
   for (let index = 0; index < plots.ref.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && plots.symbols?.[index] !== species) continue
     const refMag = plots.ref_magnitude[index], predMag = plots.pred_magnitude[index]
     if (Number.isFinite(refMag) && Number.isFinite(predMag)) addError(mag, predMag - refMag)
     const ref = plots.ref[index], pred = plots.pred[index]
@@ -419,11 +421,13 @@ export function forceMetricsRows(payload: AnalysisPayload): MetricRow[] {
 }
 
 // MAE, RMSE and signed bias of atomic energy E_a (a single quantity).
-export function energyMetricsRows(payload: AnalysisPayload): MetricRow[] {
+export function energyMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
   const plots = payload.energy?.plots
   if (!plots?.ref_per_atom?.length) return []
   const acc = newAcc()
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && !(plots.species?.[index] ?? []).includes(species)) continue
     const error = plots.pred_per_atom[index] - plots.ref_per_atom[index]
     if (Number.isFinite(error)) addError(acc, error)
   }
@@ -432,12 +436,17 @@ export function energyMetricsRows(payload: AnalysisPayload): MetricRow[] {
 }
 
 // MAE, RMSE and signed bias per stress-tensor component, plus an all-components row.
-export function stressMetricsRows(payload: AnalysisPayload): MetricRow[] {
+export function stressMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
   const plots = payload.stress?.plots
   if (!plots?.residual_components?.length) return []
+  const records = payload.raw_data?.records ?? []
   const groups = new Map<string, Accumulator>()
   const all = newAcc()
   for (let index = 0; index < plots.residual_components.length; index++) {
+    const structure = plots.structures[index]
+    const record = records[structure]
+    if (subset && record?.subset !== subset) continue
+    if (species && !structureHasSpecies(payload, structure, species)) continue
     const residual = plots.residual_components[index]
     if (!Number.isFinite(residual)) continue
     const label = plots.components[index]
@@ -454,11 +463,13 @@ export function stressMetricsRows(payload: AnalysisPayload): MetricRow[] {
 // Per-species energy-error rows for the periodic-table heatmap. Energy errors are
 // per structure, so each structure's per-atom error is attributed to every species
 // it contains; a species' count is the number of structures containing it.
-export function energySpeciesRows(payload: AnalysisPayload): SpeciesRow[] {
+export function energySpeciesRows(payload: AnalysisPayload, subset = "", species = ""): SpeciesRow[] {
   const plots = payload.energy?.plots
   if (!plots?.species || !plots.ref_per_atom?.length) return []
   const agg = new Map<string, Accumulator>()
   for (let index = 0; index < plots.species.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && !(plots.species[index] ?? []).includes(species)) continue
     const error = plots.pred_per_atom[index] - plots.ref_per_atom[index]
     if (!Number.isFinite(error)) continue
     for (const symbol of new Set(plots.species[index] ?? [])) {
@@ -474,13 +485,15 @@ export function energySpeciesRows(payload: AnalysisPayload): SpeciesRow[] {
 // Per-species force-error rows for the periodic-table heatmap. Per-component error
 // (F_pred - F_ref) aggregated over all atoms of each species; count is the number of
 // atoms.
-export function forceSpeciesRows(payload: AnalysisPayload): SpeciesRow[] {
+export function forceSpeciesRows(payload: AnalysisPayload, subset = "", species = ""): SpeciesRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length || !plots.symbols) return []
   const agg = new Map<string, { acc: Accumulator; atoms: number }>()
   for (let index = 0; index < plots.ref.length; index++) {
     const symbol = plots.symbols[index]
     if (!symbol) continue
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && symbol !== species) continue
     const ref = plots.ref[index], pred = plots.pred[index]
     if (!isFiniteVec(ref) || !isFiniteVec(pred)) continue
     const entry = agg.get(symbol) ?? { acc: newAcc(), atoms: 0 }
@@ -534,12 +547,14 @@ export function energyErrorBuckets(
   count: number,
   mode: "reference" | "size",
   subset: string,
+  species = "",
 ): BucketRow[] {
   const plots = payload.energy?.plots
   if (!plots?.ref_per_atom?.length) return []
   const items: { dim: number; values: number[] }[] = []
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && !(plots.species?.[index] ?? []).includes(species)) continue
     const ref = plots.ref_per_atom[index]
     const pred = plots.pred_per_atom[index]
     const dim = mode === "size" ? Number(plots.n_atoms?.[index]) : ref
