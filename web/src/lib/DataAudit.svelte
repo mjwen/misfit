@@ -48,6 +48,7 @@
   // when present); each has its own rank-by quantity and row count.
   let atomRankBy = $state("force_magnitude")
   let structRankBy = $state("energy_per_atom")
+  let atomGranularity = $state<"atom" | "structure">("atom")
   let atomRowCount = $state(10)
   let structRowCount = $state(10)
   let stressRowCount = $state(10)
@@ -91,15 +92,23 @@
   // per-structure holds energy/atom + atom count; stress (per tensor component) is its own.
   const structureQuantities = $derived(quantities.filter((item) => item.level === "structure" && item.base !== "stress"))
   const stressQuantities = $derived(quantities.filter((item) => item.base === "stress"))
+  const atomGranularityOptions = [
+    { value: "atom", label: "Per atom" },
+    { value: "structure", label: "Per structure" },
+  ] as const
   const rankOptions = (items: typeof quantities) =>
     items.map((item) => ({ value: item.value, label: item.label, tex: item.tex }))
   const atomRankQuantity = $derived(atomQuantities.find((item) => item.value === atomRankBy) ?? atomQuantities[0])
   const structRankQuantity = $derived(structureQuantities.find((item) => item.value === structRankBy) ?? structureQuantities[0])
+  const stressRankQuantity = $derived(stressQuantities[0])
   const structRecords = $derived(structureQuantities.length ? referenceRecords(payload, "energy", subset, species) : [])
   const stressRecords = $derived(stressQuantities.length ? referenceRecords(payload, "stress", subset, species) : [])
-  const atomOutliers = $derived(atomRankQuantity ? referenceOutliers(atomRecords, atomRankQuantity, atomRowCount) : [])
+  const atomOutliersRaw = $derived(atomRankQuantity ? referenceOutliers(atomRecords, atomRankQuantity, atomRecords.length) : [])
+  const atomOutliers = $derived(
+    atomGranularity === "structure" ? uniqueStructures(atomOutliersRaw).slice(0, atomRowCount) : atomOutliersRaw.slice(0, atomRowCount),
+  )
   const structOutliers = $derived(structRankQuantity ? referenceOutliers(structRecords, structRankQuantity, structRowCount) : [])
-  const stressOutliers = $derived(stressQuantities.length ? referenceOutliers(stressRecords, stressQuantities[0], stressRowCount) : [])
+  const stressOutliers = $derived(stressRankQuantity ? referenceOutliers(stressRecords, stressRankQuantity, stressRowCount) : [])
   const atomColumns = $derived(referenceGroupColumns(atomQuantities, hasSubsets))
   const structColumns = $derived(referenceGroupColumns(structureQuantities, hasSubsets))
   const stressColumns = $derived(referenceGroupColumns(stressQuantities, hasSubsets))
@@ -156,6 +165,18 @@
     const symbol = String(row.symbol ?? "")
     onselect(`Species ${symbol}`, forceRecords.filter((record) => record.species === symbol).slice(0, 30))
   }
+
+  function uniqueStructures(records: DashboardRecord[]): DashboardRecord[] {
+    const seen = new Set<unknown>()
+
+    return records.filter((record) => {
+      if (seen.has(record.structure)) return false
+      seen.add(record.structure)
+
+      return true
+    })
+  }
+
 </script>
 
 <section class="section-card">
@@ -234,11 +255,15 @@
 
   {#if atomQuantities.length}
     <div class="outlier-block outlier-group">
-      <h3>Per-atom quantities</h3>
+      <h3>Atomic properties</h3>
       <div class="outlier-controls">
         <div class="field">
-          <span class="field-label">Rank by</span>
-          <SelectControl id="atom-rank" ariaLabel="Rank per-atom outliers by" bind:value={atomRankBy} options={rankOptions(atomQuantities)} />
+          <span class="field-label">Rank by<button type="button" class="help" aria-label="How atomic reference values are ranked">?<span class="help-tip">Atomic records are ranked within the active global filters. Most quantities use largest absolute deviation from the filtered mean; minimum-neighbor distance uses the smallest distance first.</span></button></span>
+          <SelectControl id="atom-rank" ariaLabel="Rank atomic reference values by" bind:value={atomRankBy} options={rankOptions(atomQuantities)} />
+        </div>
+        <div class="field">
+          <span class="field-label">Granularity<button type="button" class="help" aria-label="Atomic reference value granularity">?<span class="help-tip">Per atom lists each high-value atom. Per structure keeps only the worst-ranked atom from each structure, useful when many atoms from the same structure appear together.</span></button></span>
+          <SelectControl id="atom-granularity" ariaLabel="Atomic reference value granularity" bind:value={atomGranularity} options={atomGranularityOptions} />
         </div>
         <NumberSlider label="Rows" bind:value={atomRowCount} min={10} max={100} />
       </div>
@@ -248,11 +273,11 @@
 
   {#if structureQuantities.length}
     <div class="outlier-block outlier-group">
-      <h3>Per-structure quantities</h3>
+      <h3>Structure properties</h3>
       <div class="outlier-controls">
         <div class="field">
-          <span class="field-label">Rank by</span>
-          <SelectControl id="struct-rank" ariaLabel="Rank per-structure outliers by" bind:value={structRankBy} options={rankOptions(structureQuantities)} />
+          <span class="field-label">Rank by<button type="button" class="help" aria-label="How structure reference values are ranked">?<span class="help-tip">Structure records are ranked within the active global filters by the largest absolute deviation from the filtered mean.</span></button></span>
+          <SelectControl id="struct-rank" ariaLabel="Rank structure reference values by" bind:value={structRankBy} options={rankOptions(structureQuantities)} />
         </div>
         <NumberSlider label="Rows" bind:value={structRowCount} min={10} max={100} />
       </div>
@@ -282,8 +307,6 @@
       width: 100%;
     }
   }
-  /* Space the stacked outlier tables apart and give each heading breathing room so it
-     never crowds the table above it. */
   .outlier-group {
     margin-top: 3rem;
   }

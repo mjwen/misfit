@@ -41,7 +41,14 @@
   const symbols = new Map(element_data.map((element) => [element.number, element.symbol]))
   const lattice = $derived(createLattice(raw?.cell, raw?.pbc))
   const vectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
+  const INSPECTOR_LABELS: Record<string, string> = {
+    structure: "Id",
+    n_atoms: katex.renderToString(String.raw`N_a`, { displayMode: false, throwOnError: false }),
+  }
+  const INTEGER_KEYS = new Set(["structure", "atom", "atomic_number", "n_atoms"])
   const renderRecordLabel = (key: string) => {
+    const label = INSPECTOR_LABELS[key]
+    if (label) return label
     const tex = selected ? recordLabelTex(selected, key) : undefined
 
     return tex
@@ -137,6 +144,13 @@
 
     return { matrix, ...calc_lattice_params(matrix), pbc: periodicity }
   }
+
+  function renderRecordValue(key: string, value: unknown): string {
+    if (typeof value !== "number") return String(value)
+    if (INTEGER_KEYS.has(key)) return Math.round(value).toLocaleString()
+
+    return value.toPrecision(5)
+  }
 </script>
 
 <aside class="inspector">
@@ -176,7 +190,7 @@
     <dl>
       {#each entries as [key, value]}
         {#if value !== undefined && value !== null}
-          <dt class:math-label={Boolean(recordLabelTex(selected, key))}>{@html renderRecordLabel(key)}</dt><dd>{typeof value === "number" ? value.toPrecision(5) : value}</dd>
+          <dt class:math-label={Boolean(recordLabelTex(selected, key)) || key === "n_atoms"}>{@html renderRecordLabel(key)}</dt><dd>{renderRecordValue(key, value)}</dd>
         {/if}
       {/each}
     </dl>
@@ -186,7 +200,7 @@
     <ol class="inspector-records">
       {#each records.slice(0, 12) as record}
         <li>
-          Structure {record.structure}
+          Id {renderRecordValue("structure", record.structure)}
           {#if typeof record.residual === "number"}: residual {record.residual.toPrecision(4)}{/if}
         </li>
       {/each}
