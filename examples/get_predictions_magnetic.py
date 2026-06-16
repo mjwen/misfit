@@ -58,8 +58,8 @@ def parse_args():
         type=int,
         help="Randomly sample this many structures (default: use all structures).",
     )
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--seed", type=int, default=35)
+    p.add_argument("--batch-size", type=int, default=20)
     p.add_argument("--device", default="cpu")
     p.add_argument("--out", default="error_analysis_results/predictions.json")
     p.add_argument("--no-stress", action="store_true")
