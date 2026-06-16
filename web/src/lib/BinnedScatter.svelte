@@ -64,8 +64,8 @@
 {#if data.points.length}
   <BinnedScatterPlot
     {series}
-    x_axis={{ label: data.xLabel, unit: data.xUnit, range: xRange, grid_style: scatterGridStyle }}
-    y_axis={{ label: data.yLabel, unit: data.yUnit, range: yRange, grid_style: scatterGridStyle }}
+    x_axis={{ label: data.xLabel, unit: data.xUnit, range: xRange, format: ".4~g", grid_style: scatterGridStyle }}
+    y_axis={{ label: data.yLabel, unit: data.yUnit, range: yRange, format: ".4~g", grid_style: scatterGridStyle }}
     density={{
       bin_px: 9,
       color_scale: { type: scale, scheme },

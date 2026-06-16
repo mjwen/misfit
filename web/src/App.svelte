@@ -1,6 +1,7 @@
 <script lang="ts">
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
+  import CorrelationScatter from "./lib/CorrelationScatter.svelte"
   import DataAudit from "./lib/DataAudit.svelte"
   import BucketScatterDetails from "./lib/BucketScatterDetails.svelte"
   import DistributionHistogram from "./lib/DistributionHistogram.svelte"
@@ -16,6 +17,9 @@
     availableSpecies,
     availableSubsets,
     bucketPlotData,
+    correlationQuantities,
+    correlationRecords,
+    correlationScatter,
     energyMetricsRows,
     energySpeciesRows,
     energyErrorBuckets,
@@ -66,6 +70,9 @@
   let forceView: ForceView = $state("Magnitude")
   let outlierField = $state(FORCE_OUTLIER_QUANTITIES[0].value)
   let outlierRowCount = $state(10)
+  // Per-tab correlation scatter (explore any two of the tab's quantities against each other).
+  let correlationX = $state("")
+  let correlationY = $state("")
   let outlierScope = $state<"all" | "structure">("all")
   let inspectorTitle = $state("")
   let inspectorRecords: DashboardRecord[] = $state([])
@@ -122,6 +129,37 @@
         ? plotData(payload, activeTab, forceView, subset, species)
         : null,
   )
+  // Correlation scatter uses the same (possibly remapped) force-shaped payload and tab as the
+  // rest of the panel, so magnetic forces reuse the force quantities with the right unit.
+  const correlationList = $derived(
+    forcePayload && forceLike
+      ? correlationQuantities(forcePayload, "forces")
+      : payload && (activeTab === "energy" || activeTab === "stress")
+        ? correlationQuantities(payload, activeTab)
+        : [],
+  )
+  const correlationOptions = $derived(correlationList.map((item) => ({ value: item.value, label: item.label, tex: item.tex, group: item.group })))
+  const correlationXQ = $derived(correlationList.find((item) => item.value === correlationX) ?? correlationList[0])
+  const correlationYQ = $derived(correlationList.find((item) => item.value === correlationY) ?? correlationList[0])
+  const correlationDataPoints = $derived(
+    forcePayload && forceLike
+      ? correlationRecords(forcePayload, "forces", subset, species)
+      : payload && (activeTab === "energy" || activeTab === "stress")
+        ? correlationRecords(payload, activeTab, subset, species)
+        : [],
+  )
+  const correlationData = $derived(
+    correlationXQ && correlationYQ ? correlationScatter(correlationDataPoints, correlationXQ, correlationYQ) : null,
+  )
+  $effect(() => {
+    if (!correlationList.length) return
+    if (!correlationList.some((item) => item.value === correlationX)) correlationX = correlationList[0].value
+    if (!correlationList.some((item) => item.value === correlationY)) {
+      // Default Y to the error/residual quantity so the first view shows error-vs-value.
+      const fallback = correlationList.find((item) => /residual/.test(item.value)) ?? correlationList[correlationList.length > 1 ? 1 : 0]
+      correlationY = fallback.value
+    }
+  })
   const sortedOutliers = $derived.by(() => {
     if (!forcePayload || activeTab === "overview" || activeTab === "data") return []
     if (!forceLike) {
@@ -152,9 +190,26 @@
   const activeOutlierColumns = $derived(
     activeTab === "overview" || activeTab === "data" ? [] : outlierColumns(activeTab, subsets.length > 0),
   )
+  let forceSpeciesQuantity = $state<ForceQuantity>("magnitude")
   const speciesRows = $derived(
-    forcePayload && forceLike ? (forceSpeciesRows(forcePayload, subset, species) as unknown as Record<string, unknown>[]) : [],
+    forcePayload && forceLike
+      ? (forceSpeciesRows(forcePayload, subset, species, forceSpeciesQuantity) as unknown as Record<string, unknown>[])
+      : [],
   )
+  const forceSpeciesMeta = $derived(
+    FORCE_QUANTITIES.find((quantity) => quantity.value === forceSpeciesQuantity) ?? FORCE_QUANTITIES[0],
+  )
+  const forceSpeciesUnit = $derived(
+    forceSpeciesMeta.unit === "deg" ? "deg" : forcePayload?.units?.force,
+  )
+  // The periodic table's signed-error MBE is only meaningful for signed quantities; drop it
+  // for non-negative ones (perpendicular error, angle), matching the breakdown bars.
+  const forceSpeciesMetricOptions = $derived([
+    { value: "mae", label: "MAE" },
+    { value: "rmse", label: "RMSE" },
+    ...(forceSpeciesMeta.signed ? [{ value: "mbe", label: "MBE", diverging: true }] : []),
+    { value: "count", label: "Count", log: true, unitless: true },
+  ])
   let forceBucketCount = $state(8)
   let forceQuantity = $state<ForceQuantity>("magnitude")
   let forceHistogramQuantity = $state<ForceQuantity>("components")
@@ -614,7 +669,11 @@
                 </DiagnosticBars>
               </div>
               <div class="full-span">
-                <SpeciesPeriodicTable title="Error by species" rows={speciesRows} unit={forcePayload?.units?.force} onselect={selectForceSpecies} />
+                <SpeciesPeriodicTable title="Error by species" rows={speciesRows} unit={forceSpeciesUnit} metricOptions={forceSpeciesMetricOptions} onselect={selectForceSpecies}>
+                  {#snippet controls()}
+                    <label>Quantity<SelectControl id="force-species-quantity" bind:value={forceSpeciesQuantity} options={FORCE_QUANTITIES} /></label>
+                  {/snippet}
+                </SpeciesPeriodicTable>
               </div>
             {:else}
               <DiagnosticBars title="Error by component" xLabel="Stress tensor component" rows={stressBars} labelKey="label" seriesDefs={[{ key: "mae", label: "MAE" }, { key: "rmse", label: "RMSE" }, { key: "mbe", label: "MBE" }]} yLabel="Stress error" unit={payload.units?.stress} colors={barColors} />
@@ -622,6 +681,22 @@
           </div>
         {/key}
       </section>
+
+      {#if correlationData && correlationList.length > 1}
+        <section class="section-card">
+          <div class="section-heading"><div><p class="eyebrow">{tabLabel} correlation</p><h2>Explore two quantities</h2></div></div>
+          <p class="auto-note">Plot any two {tabLabel} quantities against each other — for example error versus reference value, or error versus minimum-neighbor distance.</p>
+          <CorrelationScatter
+            options={correlationOptions}
+            bind:xValue={correlationX}
+            bind:yValue={correlationY}
+            data={correlationData}
+            idPrefix="correlation"
+            plotKey={`correlation-${activeTab}-${correlationX}-${correlationY}-${subset}-${species}`}
+            onselect={selectRecords}
+          />
+        </section>
+      {/if}
 
       <section class="section-card">
         <div class="section-heading"><div><p class="eyebrow">Outliers</p><h2>Largest errors</h2></div></div>

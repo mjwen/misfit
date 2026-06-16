@@ -1,5 +1,6 @@
 <script lang="ts">
   import { BarPlot } from "matterviz/plot"
+  import type { BarHandlerProps } from "matterviz/plot"
   import type { Snippet } from "svelte"
   import PlotResetButton from "./PlotResetButton.svelte"
 
@@ -66,6 +67,7 @@
   )
   const plotHeight = $derived(height ?? 360 + bottomPadding - 60)
   const metrics = (row: Record<string, unknown>) => (row.metrics as Record<string, number> | undefined) ?? row
+  const axisLabel = (label: string | undefined, fallback: string) => label ?? fallback
 
   // Measure a tick label's rendered width. The font must match the SVG tick text, which
   // inherits the app's 16px Inter (matterviz sets no font-family on its plot text). The
@@ -121,6 +123,18 @@
         color: colorFor(def.key),
       })),
   )
+
+  function formatTooltipValue(value: number): string {
+    if (!Number.isFinite(value)) return "—"
+    const abs = Math.abs(value)
+    if (abs >= 10_000 || (abs > 0 && abs < 0.0001)) return value.toExponential(4)
+
+    return value.toPrecision(4)
+  }
+
+  function categoryValue(info: BarHandlerProps<Record<string, unknown>>): string {
+    return info.category_label ?? formatTooltipValue(info.orient_x)
+  }
 </script>
 
 <svelte:window onpointerup={onWindowPointerUp} />
@@ -163,7 +177,7 @@
           display={{ x_grid: true, y_grid: true, x_zero_line: false, y_zero_line: true }}
           padding={{ b: bottomPadding }}
           x_axis={{ label: xLabel ?? title, label_shift: { y: axisLabelShift }, tick: { label: { rotation: tickRotation } }, grid_style: gridStyle }}
-            y_axis={{ label: yLabel, unit, grid_style: gridStyle }}
+            y_axis={{ label: yLabel, unit, format: ".4~g", grid_style: gridStyle }}
             show_legend={series.length > 1}
             controls_toggle_props={{ style: viewModified ? "right: 34px;" : "" }}
             style={`height: ${plotHeight}px`}
@@ -171,6 +185,18 @@
           onpointerdown={(event: PointerEvent) => (pointerStart = { x: event.clientX, y: event.clientY })}
           ondblclick={() => (viewModified = false)}
         >
+          {#snippet tooltip(info)}
+            {@const seriesLabel = series[info.series_idx]?.label}
+            {#if series.length > 1 && seriesLabel}
+              <div><strong>{seriesLabel}</strong></div>
+            {/if}
+            <div>
+              {@html axisLabel(xLabel ?? title, "x")}: {categoryValue(info)}
+            </div>
+            <div>
+              {@html axisLabel(yLabel, "y")}: {formatTooltipValue(info.orient_y)}
+            </div>
+          {/snippet}
           {#snippet header_controls()}
             {#if viewModified}
               <div class="reset-before-settings"><PlotResetButton onclick={() => { viewKey += 1; viewModified = false }} /></div>

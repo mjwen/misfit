@@ -1,7 +1,7 @@
 import type { DistributionData } from "./distribution"
 import type { AnalysisPayload } from "./payload"
 import type { DashboardRecord } from "./records"
-import type { ScatterData } from "./scatter"
+import { buildScatter, type ScatterData } from "./scatter"
 import { REFERENCE_QUANTITIES, type ReferenceBase, type ReferenceQuantity } from "./dataAuditPresentation"
 import { median, minMax } from "./stats"
 
@@ -224,21 +224,14 @@ export function referenceScatter(
   xQuantity: ReferenceQuantity,
   yQuantity: ReferenceQuantity,
 ): ScatterData {
-  const points = records.flatMap((record) => {
-    const x = referenceValue(record, xQuantity)
-    const y = referenceValue(record, yQuantity)
-
-    return Number.isFinite(x) && Number.isFinite(y) ? [{ x, y, record }] : []
+  const axis = (quantity: ReferenceQuantity) => ({
+    valueKey: quantity.valueKey,
+    label: quantity.label,
+    axisLabel: quantity.axisLabel,
+    unit: referenceUnit(payload, quantity),
   })
 
-  return {
-    points,
-    label: `${yQuantity.label} vs ${xQuantity.label}`,
-    xLabel: xQuantity.axisLabel,
-    yLabel: yQuantity.axisLabel,
-    xUnit: referenceUnit(payload, xQuantity),
-    yUnit: referenceUnit(payload, yQuantity),
-  }
+  return buildScatter(records, axis(xQuantity), axis(yQuantity))
 }
 
 function structureHasSpecies(payload: AnalysisPayload, structure: number, species: string): boolean {

@@ -1,7 +1,9 @@
 import type { AnalysisPayload } from "./payload"
 import { ENERGY, FORCE_RESIDUAL_QUANTITIES, FORCE_VIEWS, type ForceQuantity, type ForceView, type PropertyTab } from "./propertyPresentation"
+import { FORCE_RECORD_TEX } from "./quantityPresentation"
 import type { DistributionData } from "./distribution"
-import type { PointMeta } from "./records"
+import type { DashboardRecord, PointMeta } from "./records"
+import { buildScatter, type ScatterData } from "./scatter"
 import { accStats, addError, bucketize, minMax, newAcc, type Accumulator, type BucketRow } from "./stats"
 
 export type { BucketRow } from "./stats"
@@ -288,6 +290,94 @@ function stressData(payload: AnalysisPayload, subset: string, species: string): 
   }
 }
 
+// A pickable axis quantity for the per-tab correlation scatter. `valueKey` is the record
+// field it reads (see correlationRecords); `axisLabel` is HTML (sub/superscripts allowed).
+export interface CorrelationQuantity {
+  value: string
+  label: string
+  axisLabel: string
+  tex: string
+  valueKey: string
+  unit?: string
+  group?: string // dropdown grouping (e.g. Reference / Prediction / Error / Geometry)
+}
+
+// Quantities offered on the correlation scatter for a prediction tab: reference, predicted,
+// and error of the tab's observable, plus geometry (atom count, min-neighbor distance) where
+// available. For forces/magnetic forces pass the (possibly remapped) force-shaped payload so
+// `units.force` already carries the right unit.
+export function correlationQuantities(payload: AnalysisPayload, tab: PropertyTab): CorrelationQuantity[] {
+  const units = payload.units ?? {}
+  if (tab === "energy") {
+    const unit = units.energy_per_atom
+    return [
+      { value: "reference", label: "Reference atomic energy", axisLabel: ENERGY.referenceAxisLabel, tex: ENERGY.referenceTex, valueKey: "reference", unit },
+      { value: "prediction", label: "Predicted atomic energy", axisLabel: `Predicted&nbsp;${ENERGY.axisLabel}`, tex: ENERGY.predictionTex, valueKey: "prediction", unit },
+      { value: "residual", label: "Error in atomic energy", axisLabel: ENERGY.residualAxisLabel, tex: ENERGY.residualTex, valueKey: "residual", unit },
+      { value: "n_atoms", label: "Atoms per structure", axisLabel: "Atoms per structure", tex: String.raw`N_{\text{atoms}}`, valueKey: "n_atoms" },
+    ]
+  }
+  if (tab === "stress") {
+    const unit = units.stress
+    return [
+      { value: "reference", label: "Reference stress", axisLabel: "Reference&nbsp;σ", tex: String.raw`\sigma_{\mathrm{ref}}`, valueKey: "reference", unit },
+      { value: "prediction", label: "Predicted stress", axisLabel: "Predicted&nbsp;σ", tex: String.raw`\sigma_{\mathrm{pred}}`, valueKey: "prediction", unit },
+      { value: "residual", label: "Error in stress", axisLabel: "Δσ", tex: String.raw`\Delta\sigma`, valueKey: "residual", unit },
+    ]
+  }
+  const unit = units.force
+  const axis = (label: string) => `<i>F<sub>${label}</sub></i>`
+  // Grouped Reference / Prediction / Error so the long force list reads as three blocks; the
+  // Error group also carries the directional decomposition (parallel, perpendicular, angle).
+  const quantities: CorrelationQuantity[] = [
+    { value: "magnitude_reference", label: "Reference force magnitude", axisLabel: "Reference&nbsp;‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_reference, valueKey: "magnitude_reference", unit, group: "Reference" },
+    { value: "fx_reference", label: "Reference force x", axisLabel: `Reference&nbsp;${axis("x")}`, tex: FORCE_RECORD_TEX.fx_reference, valueKey: "fx_reference", unit, group: "Reference" },
+    { value: "fy_reference", label: "Reference force y", axisLabel: `Reference&nbsp;${axis("y")}`, tex: FORCE_RECORD_TEX.fy_reference, valueKey: "fy_reference", unit, group: "Reference" },
+    { value: "fz_reference", label: "Reference force z", axisLabel: `Reference&nbsp;${axis("z")}`, tex: FORCE_RECORD_TEX.fz_reference, valueKey: "fz_reference", unit, group: "Reference" },
+    { value: "magnitude_prediction", label: "Predicted force magnitude", axisLabel: "Predicted&nbsp;‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_prediction, valueKey: "magnitude_prediction", unit, group: "Prediction" },
+    { value: "fx_prediction", label: "Predicted force x", axisLabel: `Predicted&nbsp;${axis("x")}`, tex: FORCE_RECORD_TEX.fx_prediction, valueKey: "fx_prediction", unit, group: "Prediction" },
+    { value: "fy_prediction", label: "Predicted force y", axisLabel: `Predicted&nbsp;${axis("y")}`, tex: FORCE_RECORD_TEX.fy_prediction, valueKey: "fy_prediction", unit, group: "Prediction" },
+    { value: "fz_prediction", label: "Predicted force z", axisLabel: `Predicted&nbsp;${axis("z")}`, tex: FORCE_RECORD_TEX.fz_prediction, valueKey: "fz_prediction", unit, group: "Prediction" },
+    { value: "magnitude_residual", label: "Error in force magnitude", axisLabel: "Δ‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_residual, valueKey: "magnitude_residual", unit, group: "Error" },
+    { value: "fx_residual", label: "Error in force x", axisLabel: `Δ${axis("x")}`, tex: FORCE_RECORD_TEX.fx_residual, valueKey: "fx_residual", unit, group: "Error" },
+    { value: "fy_residual", label: "Error in force y", axisLabel: `Δ${axis("y")}`, tex: FORCE_RECORD_TEX.fy_residual, valueKey: "fy_residual", unit, group: "Error" },
+    { value: "fz_residual", label: "Error in force z", axisLabel: `Δ${axis("z")}`, tex: FORCE_RECORD_TEX.fz_residual, valueKey: "fz_residual", unit, group: "Error" },
+    { value: "parallel", label: "Parallel error", axisLabel: "Δ<i>F</i><sub>∥</sub>", tex: FORCE_RECORD_TEX.parallel, valueKey: "parallel", unit, group: "Error" },
+    { value: "perpendicular", label: "Perpendicular error", axisLabel: "Δ<i>F</i><sub>⊥</sub>", tex: FORCE_RECORD_TEX.perpendicular, valueKey: "perpendicular", unit, group: "Error" },
+    { value: "angle", label: "Angle error", axisLabel: "θ", tex: FORCE_RECORD_TEX.angle, valueKey: "angle", unit: "deg", group: "Error" },
+  ]
+  if ((payload.forces?.plots?.min_distances ?? []).some((value) => typeof value === "number")) {
+    quantities.push({ value: "min_distance", label: "Min neighbor distance", axisLabel: "<i>d</i><sub>min</sub>", tex: String.raw`d_{\min}`, valueKey: "min_distance", unit: "Å", group: "Geometry" })
+  }
+
+  return quantities
+}
+
+// One record per scatter point for the correlation plot, carrying every candidate field:
+// per-structure for energy, per-component for stress, per-atom for forces (Magnitude view
+// yields one row per atom; the explicit component fields are view-independent).
+export function correlationRecords(
+  payload: AnalysisPayload,
+  tab: PropertyTab,
+  subset: string,
+  species: string,
+): DashboardRecord[] {
+  if (tab === "energy") return energyData(payload, subset, species).points as DashboardRecord[]
+  if (tab === "stress") return stressData(payload, subset, species).points as DashboardRecord[]
+
+  return forceData(payload, "Magnitude", subset, species).points as DashboardRecord[]
+}
+
+// Build scatter points from two correlation quantities (a CorrelationQuantity is a valid
+// ScatterAxis: it carries valueKey/label/axisLabel/unit).
+export function correlationScatter(
+  records: DashboardRecord[],
+  xQuantity: CorrelationQuantity,
+  yQuantity: CorrelationQuantity,
+): ScatterData {
+  return buildScatter(records, xQuantity, yQuantity)
+}
+
 // Selectable force-error quantity for the breakdown plots. `signed` controls whether
 // a signed bias is meaningful; `unit` distinguishes force-unit quantities from angle.
 // Labels mirror the rows of the force metrics table.
@@ -482,10 +572,16 @@ export function energySpeciesRows(payload: AnalysisPayload, subset = "", species
   return [...agg.entries()].map(([symbol, acc]) => ({ symbol, ...accStats(acc), count: acc.n }))
 }
 
-// Per-species force-error rows for the periodic-table heatmap. Per-component error
-// (F_pred - F_ref) aggregated over all atoms of each species; count is the number of
-// atoms.
-export function forceSpeciesRows(payload: AnalysisPayload, subset = "", species = ""): SpeciesRow[] {
+// Per-species force-error rows for the periodic-table heatmap. The chosen force quantity's
+// error is aggregated over all atoms of each species; count is the number of contributing
+// atoms (atoms for which the quantity is defined, e.g. angle needs |F_ref| > 0.1). Honors
+// the active subset/species filters.
+export function forceSpeciesRows(
+  payload: AnalysisPayload,
+  subset = "",
+  species = "",
+  quantity: ForceQuantity = "components",
+): SpeciesRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length || !plots.symbols) return []
   const agg = new Map<string, { acc: Accumulator; atoms: number }>()
@@ -494,10 +590,12 @@ export function forceSpeciesRows(payload: AnalysisPayload, subset = "", species 
     if (!symbol) continue
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && symbol !== species) continue
-    const ref = plots.ref[index], pred = plots.pred[index]
-    if (!isFiniteVec(ref) || !isFiniteVec(pred)) continue
+    const values = forceQuantityValues(
+      plots.ref[index], plots.pred[index], plots.ref_magnitude[index], plots.pred_magnitude[index], quantity,
+    )
+    if (!values.length) continue
     const entry = agg.get(symbol) ?? { acc: newAcc(), atoms: 0 }
-    for (let component = 0; component < 3; component++) addError(entry.acc, pred[component] - ref[component])
+    for (const value of values) addError(entry.acc, value)
     entry.atoms += 1
     agg.set(symbol, entry)
   }

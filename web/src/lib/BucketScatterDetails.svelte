@@ -29,8 +29,8 @@
   let scale = $state<ColorScale>("log")
 </script>
 
+<button class="back-link" onclick={onback}>← Back to dashboard</button>
 <section class="detail-header">
-  <button class="back-link" onclick={onback}>← Back to dashboard</button>
   <p class="eyebrow">Detailed diagnosis</p>
   <h2>{title}</h2>
   <p>{@html description}</p>
@@ -72,22 +72,33 @@
 
 <style>
   .detail-header {
-    margin: 1.5rem 0 1rem;
+    margin: 0 0 1rem;
     padding: 1.6rem 1.8rem;
     border: 1px solid #c9d2ca;
     border-radius: 22px;
     background: rgba(255, 255, 255, 0.8);
   }
 
+  /* Sits above the detail card, styled as a pill button mirroring the .detail-link that
+     opens this view. */
   .back-link {
-    margin-bottom: 1.25rem;
-    padding: 0;
-    border: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 1.5rem 0 1rem;
+    padding: 0.72rem 1rem;
+    border: 1px solid #9eb0a6;
+    border-radius: 999px;
     color: #315140;
     background: transparent;
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+  }
+
+  .back-link:hover {
+    border-color: #315140;
+    background: rgba(204, 223, 211, 0.35);
   }
 
   h2,

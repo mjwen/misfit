@@ -88,6 +88,37 @@ test("global filters apply to metric and breakdown summaries", () => {
   assert.equal(filteredForceSpecies[0].count, 1)
 })
 
+test("force species rows aggregate the selected quantity", () => {
+  const magnitudeRows = adapters.forceSpeciesRows(basePayload, "", "", "magnitude")
+  assert.deepEqual(magnitudeRows.map((row) => row.symbol).sort(), ["O", "Si"])
+  // Predictions equal references in basePayload, so every quantity's error is zero, and the
+  // count is the number of contributing atoms (1 Si, 2 O).
+  assert.ok(magnitudeRows.every((row) => row.mae === 0))
+  assert.equal(magnitudeRows.find((row) => row.symbol === "O")?.count, 2)
+})
+
+test("correlation scatter pairs two tab quantities", () => {
+  const quantities = adapters.correlationQuantities(basePayload, "energy")
+  assert.deepEqual(quantities.map((q) => q.value), ["reference", "prediction", "residual", "n_atoms"])
+
+  const records = adapters.correlationRecords(basePayload, "energy", "", "")
+  const data = adapters.correlationScatter(
+    records,
+    quantities.find((q) => q.value === "reference"),
+    quantities.find((q) => q.value === "residual"),
+  )
+  assert.equal(data.points.length, 2)
+  // residual = prediction − reference; structure 10: -0.9 − (-1) = 0.1, x = reference = -1.
+  const point = data.points.find((pt) => pt.record.structure === 10)
+  assert.equal(point.x, -1)
+  assert.ok(Math.abs(point.y - 0.1) < 1e-9)
+
+  // Forces expose ‖F‖/Fx/Fy/Fz as reference/prediction/error plus min-neighbor distance.
+  const forceQuantities = adapters.correlationQuantities(basePayload, "forces").map((q) => q.value)
+  assert.ok(forceQuantities.includes("magnitude_residual"))
+  assert.ok(forceQuantities.includes("min_distance"))
+})
+
 test("input magmom is exposed as reference quantities and enriches coverage", () => {
   const withMagmom = structuredClone(basePayload)
   withMagmom.reference_magmom = {

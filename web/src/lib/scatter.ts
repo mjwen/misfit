@@ -27,6 +27,37 @@ export const scatterGridStyle = {
   "stroke-dasharray": "3",
 }
 
+// One axis of a correlation scatter: which record field to read plus its display metadata.
+export interface ScatterAxis {
+  valueKey: string
+  label: string
+  axisLabel: string
+  unit?: string
+}
+
+// Build a correlation scatter from records and two axis specs. Rows where either value is
+// not a finite number are dropped (record fields may be null, e.g. force angle for near-zero
+// forces; Number(null) is 0, so a typeof check is used rather than Number()).
+export function buildScatter(records: DashboardRecord[], x: ScatterAxis, y: ScatterAxis): ScatterData {
+  const points = records.flatMap((record) => {
+    const xRaw = record[x.valueKey]
+    const yRaw = record[y.valueKey]
+    const xValue = typeof xRaw === "number" ? xRaw : NaN
+    const yValue = typeof yRaw === "number" ? yRaw : NaN
+
+    return Number.isFinite(xValue) && Number.isFinite(yValue) ? [{ x: xValue, y: yValue, record }] : []
+  })
+
+  return {
+    points,
+    label: `${y.label} vs ${x.label}`,
+    xLabel: x.axisLabel,
+    yLabel: y.axisLabel,
+    xUnit: x.unit,
+    yUnit: y.unit,
+  }
+}
+
 export function paddedExtent(values: number[]): [number, number] {
   if (!values.length) return [0, 1]
   const [min, max] = minMax(values)

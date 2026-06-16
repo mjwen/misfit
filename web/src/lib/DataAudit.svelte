@@ -15,8 +15,7 @@
   import { formatMetric } from "./payload"
   import type { OutlierTableKey } from "./outliers"
   import type { DashboardRecord } from "./records"
-  import BinnedScatter from "./BinnedScatter.svelte"
-  import ColorBarControls from "./ColorBarControls.svelte"
+  import CorrelationScatter from "./CorrelationScatter.svelte"
   import NumberSlider from "./NumberSlider.svelte"
   import OutlierTable from "./OutlierTable.svelte"
   import DistributionHistogram from "./DistributionHistogram.svelte"
@@ -42,8 +41,6 @@
   let quantityValue = $state("energy_per_atom")
   let scatterX = $state("min_distance")
   let scatterY = $state("force_magnitude")
-  let scheme = $state("interpolateMagma")
-  let scale: "linear" | "log" = $state("log")
   // The outlier tables are split by granularity (per-atom vs per-structure, plus stress
   // when present); each has its own rank-by quantity and row count.
   let atomRankBy = $state("force_magnitude")
@@ -232,22 +229,20 @@
 
 {#if scatter && atomQuantities.length > 1}
   <section class="section-card">
-    <div class="section-heading"><div><p class="eyebrow">Reference correlation</p><h2>Spot pathological geometries</h2></div></div>
-    <p class="auto-note">Plot two per-atom reference quantities against each other — e.g. force magnitude vs minimum-neighbor distance, where close contacts produce huge forces.</p>
-    <div class="correlation">
-      <div class="plot-controls">
-        <label>X axis<SelectControl id="scatter-x" bind:value={scatterX} options={atomOptions} /></label>
-        <label>Y axis<SelectControl id="scatter-y" bind:value={scatterY} options={atomOptions} /></label>
-        <ColorBarControls bind:scheme bind:scale idPrefix="data-scatter" />
-      </div>
-      <article class="plot-panel">
-        {#key `${scatterX}-${scatterY}-${subset}-${species}`}
-          <BinnedScatter data={scatter} plotKey={`data-scatter-${scatterX}-${scatterY}`} {onselect} {scheme} {scale} />
-        {/key}
-      </article>
-    </div>
+    <div class="section-heading"><div><p class="eyebrow">Reference correlation</p><h2>Correlate reference quantities</h2></div></div>
+    <p class="auto-note">Plot two per-atom reference quantities against each other to spot pathological points — e.g. force magnitude vs minimum-neighbor distance (close contacts produce huge forces), or magnetic moment vs force magnitude.</p>
+    <CorrelationScatter
+      options={atomOptions}
+      bind:xValue={scatterX}
+      bind:yValue={scatterY}
+      data={scatter}
+      idPrefix="data-scatter"
+      plotKey={`data-scatter-${scatterX}-${scatterY}-${subset}-${species}`}
+      {onselect}
+    />
   </section>
 {/if}
+
 
 <section class="section-card">
   <div class="section-heading"><div><p class="eyebrow">Suspicious points</p><h2>Most extreme reference values</h2></div></div>
@@ -295,18 +290,6 @@
 </section>
 
 <style>
-  /* Start from a single parity/residual panel width — one column of the two-column
-     .plot-pair grid (gap 1.4rem), i.e. (100% − 1.4rem) / 2 — then widen it by 20%.
-     Collapses to full width at the same breakpoint where .plot-pair drops to one column. */
-  .correlation {
-    width: calc((100% - 1.4rem) / 2 * 1.2);
-    margin-inline: auto;
-  }
-  @media (max-width: 1000px) {
-    .correlation {
-      width: 100%;
-    }
-  }
   .outlier-group {
     margin-top: 3rem;
   }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { PeriodicTable } from "matterviz/periodic-table"
   import type { ChemicalElement, ElementSymbol } from "matterviz/element"
+  import type { Snippet } from "svelte"
   import ColorBarControls from "./ColorBarControls.svelte"
   import SelectControl from "./SelectControl.svelte"
   import { type ColorScale } from "./colorSchemes"
@@ -23,6 +24,9 @@
     rows,
     unit,
     onselect,
+    // Extra controls (e.g. a Quantity selector) rendered before the built-in Metric/Color
+    // controls. Optional; tables without an upstream quantity choice omit it.
+    controls,
     // Which metric toggles to expose. Defaults to the four error metrics; the Data audit
     // coverage table overrides this to show Atoms / Structures / Mean / Median.
     metricOptions = [
@@ -36,6 +40,7 @@
     rows: Record<string, unknown>[]
     unit?: string
     onselect: (row: Record<string, unknown>) => void
+    controls?: Snippet
     metricOptions?: MetricOption[]
   } = $props()
 
@@ -110,6 +115,7 @@
 
 <!-- Dropdown controls sit above the figure, matching the parity and bar plots. -->
 <div class="plot-controls">
+  {@render controls?.()}
   <div class="field">
     <span class="field-label">
       Metric
