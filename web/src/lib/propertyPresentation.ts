@@ -6,6 +6,7 @@ import {
   FORCE_REFERENCE_MAGNITUDE_TEX,
   FORCE_RESIDUAL_QUANTITIES,
   FORCE_VIEWS,
+  RECORD_TEX,
   type ForceQuantity,
   type ForceView,
 } from "./quantityPresentation"
@@ -85,8 +86,8 @@ export function outlierColumns(tab: PropertyTab, hasSubset: boolean): OutlierCol
 }
 
 export function recordLabelTex(record: Record<string, unknown>, key: string): string | undefined {
-  // Force records (identified by `atom`) label their per-component decomposition fields.
-  if (record.atom !== undefined) return FORCE_RECORD_TEX[key]
+  // Atom records label their force, magnetic-moment, and decomposition fields.
+  if (record.atom !== undefined) return RECORD_TEX[key]
   // Energy records have neither `atom` nor `component`; stress records carry `component`
   // and fall through to their plain text labels.
   if (record.component === undefined) {

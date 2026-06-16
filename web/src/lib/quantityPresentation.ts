@@ -103,3 +103,16 @@ export const FORCE_RECORD_TEX: Record<string, string> = {
   perpendicular: String.raw`\Delta F_{\perp}`,
   angle: String.raw`\theta`,
 }
+
+export const MAGMOM_RECORD_TEX: Record<string, string> = {
+  magmom_magnitude_reference: String.raw`\lVert \mathbf{M}_{\mathrm{ref}} \rVert`,
+  mx_reference: String.raw`M_{x,\mathrm{ref}}`,
+  my_reference: String.raw`M_{y,\mathrm{ref}}`,
+  mz_reference: String.raw`M_{z,\mathrm{ref}}`,
+}
+
+export const RECORD_TEX: Record<string, string> = {
+  ...FORCE_RECORD_TEX,
+  ...MAGMOM_RECORD_TEX,
+  min_distance: String.raw`d_{\min}`,
+}
