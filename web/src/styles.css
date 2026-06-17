@@ -115,6 +115,10 @@ h3 { font-size: 1.35rem; }
 .plot-controls label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
 /* matterviz renders axis labels in a fixed-width container that wraps long text; keep them on one line. */
 .interactive-axis-label .static-label { white-space: nowrap; }
+/* matterviz's binned-scatter hardcodes a bold (600) axis label; the histogram and other
+   plots render normal weight. Override (its scoped rule matches specificity, so !important)
+   so all figure axis labels match (non-bold). */
+.binned-scatter .axis-label { font-weight: 400 !important; }
 /* anchor rotated bar tick labels at their end so they hang below-left of the tick, out of the plot. */
 .bar-panel .tick text[transform] { text-anchor: end; }
 /* matterviz's icon controls (gear, fullscreen, reset) don't reset the default

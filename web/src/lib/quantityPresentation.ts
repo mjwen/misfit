@@ -32,7 +32,7 @@ export const MAGMOM = {
   magnitude: {
     label: "Magmom magnitude",
     tex: String.raw`\lVert \mathbf{M} \rVert`,
-    axisLabel: "‖<b>M</b>‖",
+    axisLabel: "‖<i>M</i>‖",
   },
   x: { label: "Magmom x", tex: String.raw`M_x`, axisLabel: "<i>M<sub>x</sub></i>" },
   y: { label: "Magmom y", tex: String.raw`M_y`, axisLabel: "<i>M<sub>y</sub></i>" },
@@ -49,7 +49,7 @@ export const FORCE_QUANTITIES: {
   signed: boolean
   unit: "force" | "deg"
 }[] = [
-  { value: "magnitude", label: "Force magnitude", tex: String.raw`\lVert \mathbf{F} \rVert`, axisLabel: "‖<b>F</b>‖", signed: true, unit: "force" },
+  { value: "magnitude", label: "Force magnitude", tex: String.raw`\lVert \mathbf{F} \rVert`, axisLabel: "‖<i>F</i>‖", signed: true, unit: "force" },
   { value: "components", label: "Force component", tex: String.raw`F_\alpha`, axisLabel: "<i>F</i><sub>α</sub>", signed: true, unit: "force" },
   { value: "fx", label: "Fx", tex: String.raw`F_x`, axisLabel: "<i>F<sub>x</sub></i>", signed: true, unit: "force" },
   { value: "fy", label: "Fy", tex: String.raw`F_y`, axisLabel: "<i>F<sub>y</sub></i>", signed: true, unit: "force" },
@@ -68,7 +68,7 @@ export const FORCE_RESIDUAL_QUANTITIES: {
   axisLabel: string
   unit: "force" | "deg"
 }[] = [
-  { value: "magnitude", label: "Delta force magnitude", tex: String.raw`\Delta \lVert \mathbf{F} \rVert`, axisLabel: "Δ‖<b>F</b>‖", unit: "force" },
+  { value: "magnitude", label: "Delta force magnitude", tex: String.raw`\Delta \lVert \mathbf{F} \rVert`, axisLabel: "Δ‖<i>F</i>‖", unit: "force" },
   { value: "components", label: "Delta force component", tex: String.raw`\Delta F_\alpha`, axisLabel: "Δ<i>F</i><sub>α</sub>", unit: "force" },
   { value: "fx", label: "Delta Fx", tex: String.raw`\Delta F_x`, axisLabel: "Δ<i>F<sub>x</sub></i>", unit: "force" },
   { value: "fy", label: "Delta Fy", tex: String.raw`\Delta F_y`, axisLabel: "Δ<i>F<sub>y</sub></i>", unit: "force" },
@@ -79,7 +79,7 @@ export const FORCE_RESIDUAL_QUANTITIES: {
 ]
 
 export const FORCE_VIEWS: { value: ForceView; label: string; tex: string; axisLabel: string }[] = [
-  { value: "Magnitude", label: "Force magnitude", tex: String.raw`\lVert \mathbf{F} \rVert`, axisLabel: "‖<b>F</b>‖" },
+  { value: "Magnitude", label: "Force magnitude", tex: String.raw`\lVert \mathbf{F} \rVert`, axisLabel: "‖<i>F</i>‖" },
   { value: "All components", label: "Force component", tex: String.raw`F_\alpha`, axisLabel: "<i>F</i><sub>α</sub>" },
   { value: "Fx", label: "Force x-component", tex: String.raw`F_x`, axisLabel: "<i>F<sub>x</sub></i>" },
   { value: "Fy", label: "Force y-component", tex: String.raw`F_y`, axisLabel: "<i>F<sub>y</sub></i>" },

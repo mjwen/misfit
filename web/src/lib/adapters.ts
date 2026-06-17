@@ -330,15 +330,15 @@ export function correlationQuantities(payload: AnalysisPayload, tab: PropertyTab
   // Grouped Reference / Prediction / Error so the long force list reads as three blocks; the
   // Error group also carries the directional decomposition (parallel, perpendicular, angle).
   const quantities: CorrelationQuantity[] = [
-    { value: "magnitude_reference", label: "Reference force magnitude", axisLabel: "Reference&nbsp;‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_reference, valueKey: "magnitude_reference", unit, group: "Reference" },
+    { value: "magnitude_reference", label: "Reference force magnitude", axisLabel: "Reference&nbsp;‖<i>F</i>‖", tex: FORCE_RECORD_TEX.magnitude_reference, valueKey: "magnitude_reference", unit, group: "Reference" },
     { value: "fx_reference", label: "Reference force x", axisLabel: `Reference&nbsp;${axis("x")}`, tex: FORCE_RECORD_TEX.fx_reference, valueKey: "fx_reference", unit, group: "Reference" },
     { value: "fy_reference", label: "Reference force y", axisLabel: `Reference&nbsp;${axis("y")}`, tex: FORCE_RECORD_TEX.fy_reference, valueKey: "fy_reference", unit, group: "Reference" },
     { value: "fz_reference", label: "Reference force z", axisLabel: `Reference&nbsp;${axis("z")}`, tex: FORCE_RECORD_TEX.fz_reference, valueKey: "fz_reference", unit, group: "Reference" },
-    { value: "magnitude_prediction", label: "Predicted force magnitude", axisLabel: "Predicted&nbsp;‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_prediction, valueKey: "magnitude_prediction", unit, group: "Prediction" },
+    { value: "magnitude_prediction", label: "Predicted force magnitude", axisLabel: "Predicted&nbsp;‖<i>F</i>‖", tex: FORCE_RECORD_TEX.magnitude_prediction, valueKey: "magnitude_prediction", unit, group: "Prediction" },
     { value: "fx_prediction", label: "Predicted force x", axisLabel: `Predicted&nbsp;${axis("x")}`, tex: FORCE_RECORD_TEX.fx_prediction, valueKey: "fx_prediction", unit, group: "Prediction" },
     { value: "fy_prediction", label: "Predicted force y", axisLabel: `Predicted&nbsp;${axis("y")}`, tex: FORCE_RECORD_TEX.fy_prediction, valueKey: "fy_prediction", unit, group: "Prediction" },
     { value: "fz_prediction", label: "Predicted force z", axisLabel: `Predicted&nbsp;${axis("z")}`, tex: FORCE_RECORD_TEX.fz_prediction, valueKey: "fz_prediction", unit, group: "Prediction" },
-    { value: "magnitude_residual", label: "Error in force magnitude", axisLabel: "Δ‖<b>F</b>‖", tex: FORCE_RECORD_TEX.magnitude_residual, valueKey: "magnitude_residual", unit, group: "Error" },
+    { value: "magnitude_residual", label: "Error in force magnitude", axisLabel: "Δ‖<i>F</i>‖", tex: FORCE_RECORD_TEX.magnitude_residual, valueKey: "magnitude_residual", unit, group: "Error" },
     { value: "fx_residual", label: "Error in force x", axisLabel: `Δ${axis("x")}`, tex: FORCE_RECORD_TEX.fx_residual, valueKey: "fx_residual", unit, group: "Error" },
     { value: "fy_residual", label: "Error in force y", axisLabel: `Δ${axis("y")}`, tex: FORCE_RECORD_TEX.fy_residual, valueKey: "fy_residual", unit, group: "Error" },
     { value: "fz_residual", label: "Error in force z", axisLabel: `Δ${axis("z")}`, tex: FORCE_RECORD_TEX.fz_residual, valueKey: "fz_residual", unit, group: "Error" },
