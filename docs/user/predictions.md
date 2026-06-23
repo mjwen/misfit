@@ -47,12 +47,15 @@ Each structure with `N` atoms provides:
 | `pred_forces` | `(N, 3)` | yes | Predicted forces. |
 | `stress` | `(3, 3)` or `null` | optional | Reference stress (energy/length³); `null` excludes the structure from stress metrics. |
 | `pred_stress` | `(3, 3)` or `null` | optional | Predicted stress; enables the stress tab when present. |
+| `magmom` | `(N, 3)` | optional | Reference per-atom magnetic moments; shown in data-audit views but not scored. |
+| `magnetic_forces` | `(N, 3)` | optional | Reference magnetic forces. |
+| `pred_magnetic_forces` | `(N, 3)` | optional | Predicted magnetic forces; together with `magnetic_forces`, enables magnetic-force metrics. |
 | `cell` | `(3, 3)` | optional | Lattice vectors; needed for periodic structures and the structure inspector. |
 | `pbc` | `(3,)` | optional | Per-axis periodic-boundary flags. |
 | `subset` | string | optional | Dataset split label (e.g. `bulk`, `surface`, `cluster`); enables the per-subset breakdown. |
 
-Any other columns (for example `id` or `magmom`) are carried through untouched and
-ignored by the metrics.
+Any other columns (for example `id`) are carried through untouched and ignored by the
+metrics.
 
 ## Dataset notes
 
@@ -60,6 +63,9 @@ ignored by the metrics.
   a per-subset accuracy breakdown.
 - Stress metrics use only structures with a reference stress. Structures with
   `stress = null` are excluded from those metrics.
+- Magnetic-force metrics require both `magnetic_forces` and
+  `pred_magnetic_forces`. The `magmom` column is reference-only context and is not
+  compared with a prediction.
 
 ## Units
 

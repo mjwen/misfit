@@ -13,6 +13,10 @@ diagnostics.
 and creating these files. Prediction is model-specific; users of other models should
 produce the same file format with their own evaluation workflow.
 
+`get_predictions_magnetic.py` is the corresponding CarNet example for models with
+per-atom magnetic moments. When the input data contains reference magnetic forces, it
+also writes `pred_magnetic_forces` for magnetic-force error analysis.
+
 ## Run the workflow on it
 
 From the repository root:

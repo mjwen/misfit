@@ -49,9 +49,10 @@ The production build is written to `web/dist/`.
 The dashboard is organized as a guided diagnosis rather than a gallery of report
 figures:
 
-- `Overview` ranks backend-generated findings and headline metrics.
-- `Energy`, `Forces`, and `Stress` share the same parity, residual, breakdown, outlier,
-  and inspector workflow.
+- `Overview` ranks backend-generated findings and headline metrics, while `Data audit`
+  surfaces input coverage and numerical-health information.
+- `Energy`, `Forces`, `Stress`, and optional `Magnetic forces` tabs share the same
+  parity, residual, breakdown, outlier, and inspector workflow where applicable.
 - Global subset and species filters apply across the property tabs.
 - Selecting a MatterViz point, density bin, bar, or outlier opens the linked inspector.
 
