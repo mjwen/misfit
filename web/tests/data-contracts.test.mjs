@@ -88,6 +88,73 @@ test("global filters apply to metric and breakdown summaries", () => {
   assert.equal(filteredForceSpecies[0].count, 1)
 })
 
+test("numerical range filters apply across records, metrics, and breakdowns", () => {
+  const energyRange = { valueKey: "reference", min: -1.1, max: -0.9 }
+  const energyRecords = adapters.correlationRecords(basePayload, "energy", "", "", energyRange)
+  assert.deepEqual(energyRecords.map((record) => record.structure), [10])
+  assert.deepEqual(
+    adapters.energySpeciesRows(basePayload, "", "", energyRange).map((row) => row.symbol),
+    ["Si"]
+  )
+  assert.equal(adapters.energyErrorBuckets(basePayload, 2, "reference", "", "", energyRange).reduce(
+    (total, bucket) => total + bucket.count,
+    0
+  ), 1)
+
+  const forcePayload = structuredClone(basePayload)
+  forcePayload.forces.plots.pred[1] = [0, 3, 0]
+  forcePayload.forces.plots.pred_magnitude[1] = 3
+  const forceRange = { valueKey: "min_distance", min: 1.4, max: 1.6 }
+  const forceMetrics = adapters.forceMetricsRows(forcePayload, "", "", forceRange)
+  assert.equal(forceMetrics.find((row) => row.label === "Magnitude")?.mae, 1)
+  assert.deepEqual(
+    adapters.forceSpeciesRows(forcePayload, "", "", "magnitude", forceRange).map(
+      (row) => [row.symbol, row.count]
+    ),
+    [["O", 1]]
+  )
+})
+
+test("subset, species, and numerical range filters intersect", () => {
+  const matchingRange = { valueKey: "min_distance", min: 1.4, max: 1.6 }
+  const excludedRange = { valueKey: "min_distance", min: 1.9, max: 2.1 }
+
+  assert.deepEqual(
+    adapters
+      .correlationRecords(basePayload, "forces", "train", "O", matchingRange)
+      .map((record) => [record.structure, record.atom]),
+    [[10, 1]]
+  )
+  assert.equal(
+    adapters.correlationRecords(basePayload, "forces", "train", "O", excludedRange).length,
+    0
+  )
+})
+
+test("data-audit range selections propagate across record granularities", () => {
+  const quantities = audit.availableReferenceQuantities(basePayload)
+  const energyQuantity = quantities.find((quantity) => quantity.value === "energy_per_atom")
+  const forceQuantity = quantities.find((quantity) => quantity.value === "force_magnitude")
+  const energyRecords = audit.referenceRecords(basePayload, "energy", "", "")
+  const forceRecords = audit.referenceRecords(basePayload, "force", "", "")
+
+  const matchingStructures = energyRecords.filter((record) => record.reference > -1.5)
+  assert.deepEqual(
+    audit
+      .filterReferenceRecordsBySelection(forceRecords, matchingStructures, energyQuantity)
+      .map((record) => [record.structure, record.atom]),
+    [[10, 0], [10, 1]]
+  )
+
+  const matchingAtoms = forceRecords.filter((record) => record.min_distance === 1)
+  assert.deepEqual(
+    audit
+      .filterReferenceRecordsBySelection(energyRecords, matchingAtoms, forceQuantity)
+      .map((record) => record.structure),
+    [11]
+  )
+})
+
 test("force species rows aggregate the selected quantity", () => {
   const magnitudeRows = adapters.forceSpeciesRows(basePayload, "", "", "magnitude")
   assert.deepEqual(magnitudeRows.map((row) => row.symbol).sort(), ["O", "Si"])

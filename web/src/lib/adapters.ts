@@ -22,6 +22,17 @@ export interface PlotData {
   points: PointMeta[]
 }
 
+export interface NumericalRangeFilter {
+  valueKey: string
+  min: number
+  max: number
+}
+
+const energyRecordCache = new WeakMap<object, (PointMeta & { speciesList: string[] })[]>()
+const forceRecordCache = new WeakMap<object, DashboardRecord[]>()
+const stressRecordCache = new WeakMap<AnalysisPayload, PointMeta[]>()
+const structureSpeciesCache = new WeakMap<object, Map<number, string[] | undefined>>()
+
 export interface BucketPlotGroup {
   label: string
   lo: number
@@ -90,11 +101,12 @@ export function plotData(
   forceView: ForceView,
   subset: string,
   species: string,
+  range?: NumericalRangeFilter
 ): PlotData {
-  if (tab === "energy") return energyData(payload, subset, species)
-  if (tab === "forces") return forceData(payload, forceView, subset, species)
+  if (tab === "energy") return energyData(payload, subset, species, range)
+  if (tab === "forces") return forceData(payload, forceView, subset, species, range)
 
-  return stressData(payload, subset, species)
+  return stressData(payload, subset, species, range)
 }
 
 export function residualData(
@@ -103,9 +115,10 @@ export function residualData(
   forceQuantity: ForceQuantity,
   subset: string,
   species: string,
+  range?: NumericalRangeFilter
 ): DistributionData {
   if (tab === "energy") {
-    const data = energyData(payload, subset, species)
+    const data = energyData(payload, subset, species, range)
 
     return {
       label: "Delta atomic energy",
@@ -115,7 +128,7 @@ export function residualData(
     }
   }
   if (tab === "stress") {
-    const data = stressData(payload, subset, species)
+    const data = stressData(payload, subset, species, range)
 
     return {
       label: "Delta stress component",
@@ -125,7 +138,7 @@ export function residualData(
     }
   }
 
-  return forceResidualData(payload, forceQuantity, subset, species)
+  return forceResidualData(payload, forceQuantity, subset, species, range)
 }
 
 export function availableSubsets(payload: AnalysisPayload): string[] {
@@ -148,27 +161,140 @@ export function availableSpecies(payload: AnalysisPayload): string[] {
   return [...symbols].sort()
 }
 
-function energyData(payload: AnalysisPayload, subset: string, species: string): PlotData {
+function recordMatchesRange(record: DashboardRecord, range?: NumericalRangeFilter): boolean {
+  if (!range) return true
+  const value = record[range.valueKey]
+
+  return typeof value === "number" && Number.isFinite(value) && value >= range.min && value <= range.max
+}
+
+function energyRecord(payload: AnalysisPayload, index: number): PointMeta & { speciesList: string[] } {
+  const plots = payload.energy?.plots
+  if (!plots) {
+    return {
+      structure: index,
+      reference: NaN,
+      prediction: NaN,
+      residual: NaN,
+      speciesList: []
+    }
+  }
+  let records = energyRecordCache.get(plots)
+  if (!records) {
+    records = plots.ref_per_atom.map((reference, recordIndex) => {
+      const prediction = plots.pred_per_atom[recordIndex]
+
+      return {
+        structure: plots.structures?.[recordIndex] ?? recordIndex,
+        subset: plots.subsets?.[recordIndex],
+        n_atoms: plots.n_atoms?.[recordIndex],
+        reference,
+        prediction,
+        residual: prediction - reference,
+        speciesList: plots.species?.[recordIndex] ?? []
+      }
+    })
+    energyRecordCache.set(plots, records)
+  }
+
+  return records[index]
+}
+
+function forceRecord(payload: AnalysisPayload, index: number): DashboardRecord {
+  const plots = payload.forces?.plots
+  if (!plots) return { structure: index }
+  let records = forceRecordCache.get(plots)
+  if (!records) {
+    records = plots.ref.map((reference, recordIndex) => {
+      const prediction = plots.pred[recordIndex]
+      const referenceMagnitude = plots.ref_magnitude[recordIndex]
+      const predictionMagnitude = plots.pred_magnitude[recordIndex]
+      const decomp = decomposeForceError(
+        reference,
+        prediction,
+        referenceMagnitude,
+        predictionMagnitude
+      )
+
+      return {
+        structure: plots.structures?.[recordIndex] ?? recordIndex,
+        atom: plots.atoms?.[recordIndex] ?? recordIndex,
+        species: plots.symbols?.[recordIndex],
+        subset: plots.subsets?.[recordIndex],
+        min_distance: plots.min_distances?.[recordIndex],
+        magnitude_reference: referenceMagnitude,
+        magnitude_prediction: predictionMagnitude,
+        magnitude_residual: predictionMagnitude - referenceMagnitude,
+        fx_reference: reference[0],
+        fx_prediction: prediction[0],
+        fx_residual: decomp.error[0],
+        fy_reference: reference[1],
+        fy_prediction: prediction[1],
+        fy_residual: decomp.error[1],
+        fz_reference: reference[2],
+        fz_prediction: prediction[2],
+        fz_residual: decomp.error[2],
+        parallel: decomp.parallel,
+        perpendicular: decomp.perpendicular,
+        angle: decomp.angle
+      }
+    })
+    forceRecordCache.set(plots, records)
+  }
+
+  return records[index]
+}
+
+function stressRecord(payload: AnalysisPayload, index: number): PointMeta {
+  const plots = payload.stress?.plots
+  if (!plots) {
+    return { structure: index, reference: NaN, prediction: NaN, residual: NaN }
+  }
+  let records = stressRecordCache.get(payload)
+  if (!records) {
+    records = plots.ref_components.map((reference, recordIndex) => {
+      const structure = plots.structures[recordIndex]
+      const prediction = plots.pred_components[recordIndex]
+
+      return {
+        structure,
+        component: plots.components[recordIndex],
+        subset: payload.raw_data?.records?.[structure]?.subset,
+        reference,
+        prediction,
+        residual: prediction - reference
+      }
+    })
+    stressRecordCache.set(payload, records)
+  }
+
+  return records[index]
+}
+
+function energyData(
+  payload: AnalysisPayload,
+  subset: string,
+  species: string,
+  range?: NumericalRangeFilter
+): PlotData {
   const plots = payload.energy?.plots
   if (!plots) return { label: ENERGY.label, labelHtml: ENERGY.axisLabel, residualLabelHtml: ENERGY.residualAxisLabel, unit: payload.units?.energy_per_atom, points: [] }
-  const points = plots.ref_per_atom.map((reference, index) => ({
-    structure: plots.structures?.[index] ?? index,
-    subset: plots.subsets?.[index],
-    n_atoms: plots.n_atoms?.[index],
-    reference,
-    prediction: plots.pred_per_atom[index],
-    residual: plots.pred_per_atom[index] - reference,
-    speciesList: plots.species?.[index] ?? [],
-  }))
+  const points: PointMeta[] = []
+  for (let index = 0; index < plots.ref_per_atom.length; index++) {
+    const record = energyRecord(payload, index)
+    if (subset && record.subset !== subset) continue
+    if (species && !record.speciesList.includes(species)) continue
+    if (!recordMatchesRange(record, range)) continue
+    const { speciesList: _, ...point } = record
+    points.push(point)
+  }
 
   return {
     label: ENERGY.label,
     labelHtml: ENERGY.axisLabel,
     residualLabelHtml: ENERGY.residualAxisLabel,
     unit: payload.units?.energy_per_atom,
-    points: points
-      .filter((point) => (!subset || point.subset === subset) && (!species || point.speciesList.includes(species)))
-      .map(({ speciesList: _, ...point }) => point),
+    points
   }
 }
 
@@ -177,56 +303,37 @@ function forceData(
   view: ForceView,
   subset: string,
   species: string,
+  range?: NumericalRangeFilter
 ): PlotData {
   const plots = payload.forces?.plots
   if (!plots) return { label: "Force", unit: payload.units?.force, points: [] }
   const axisViews = ["Fx", "Fy", "Fz"]
   const components = view === "All components" ? [0, 1, 2] : view === "Magnitude" ? [-1] : [axisViews.indexOf(view)]
-  const points = plots.ref.flatMap((referenceRow, index) =>
-    components.map((component) => {
+  const points: PointMeta[] = []
+  for (let index = 0; index < plots.ref.length; index++) {
+    if (subset && plots.subsets?.[index] !== subset) continue
+    if (species && plots.symbols?.[index] !== species) continue
+    const base = forceRecord(payload, index)
+    if (!recordMatchesRange(base, range)) continue
+    const referenceRow = plots.ref[index]
+    for (const component of components) {
       const reference = component < 0 ? plots.ref_magnitude[index] : referenceRow[component]
       const prediction = component < 0 ? plots.pred_magnitude[index] : plots.pred[index][component]
-      const decomp = decomposeForceError(
-        referenceRow,
-        plots.pred[index],
-        plots.ref_magnitude[index],
-        plots.pred_magnitude[index],
-      )
-
-      return {
-        structure: plots.structures?.[index] ?? index,
-        atom: plots.atoms?.[index] ?? index,
-        species: plots.symbols?.[index],
-        subset: plots.subsets?.[index],
-        min_distance: plots.min_distances?.[index],
+      points.push({
+        ...base,
         component: component < 0 ? "magnitude" : ["Fx", "Fy", "Fz"][component],
         reference,
         prediction,
-        residual: prediction - reference,
-        magnitude_reference: plots.ref_magnitude[index],
-        magnitude_prediction: plots.pred_magnitude[index],
-        magnitude_residual: plots.pred_magnitude[index] - plots.ref_magnitude[index],
-        fx_reference: referenceRow[0],
-        fx_prediction: plots.pred[index][0],
-        fx_residual: decomp.error[0],
-        fy_reference: referenceRow[1],
-        fy_prediction: plots.pred[index][1],
-        fy_residual: decomp.error[1],
-        fz_reference: referenceRow[2],
-        fz_prediction: plots.pred[index][2],
-        fz_residual: decomp.error[2],
-        parallel: decomp.parallel,
-        perpendicular: decomp.perpendicular,
-        angle: decomp.angle,
-      }
-    }),
-  )
+        residual: prediction - reference
+      } as PointMeta)
+    }
+  }
 
   return {
     label: FORCE_VIEWS.find((option) => option.value === view)?.label ?? "Force",
     labelHtml: FORCE_VIEWS.find((option) => option.value === view)?.axisLabel,
     unit: payload.units?.force,
-    points: points.filter((point) => (!subset || point.subset === subset) && (!species || point.species === species)),
+    points
   }
 }
 
@@ -235,6 +342,7 @@ function forceResidualData(
   quantity: ForceQuantity,
   subset: string,
   species: string,
+  range?: NumericalRangeFilter
 ): DistributionData {
   const plots = payload.forces?.plots
   const meta = FORCE_RESIDUAL_QUANTITIES.find((option) => option.value === quantity) ?? FORCE_RESIDUAL_QUANTITIES[0]
@@ -243,6 +351,7 @@ function forceResidualData(
   for (let index = 0; index < plots.ref.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && plots.symbols?.[index] !== species) continue
+    if (range && !recordMatchesRange(forceRecord(payload, index), range)) continue
     values.push(
       ...forceQuantityValues(
         plots.ref[index],
@@ -262,31 +371,27 @@ function forceResidualData(
   }
 }
 
-function stressData(payload: AnalysisPayload, subset: string, species: string): PlotData {
+function stressData(
+  payload: AnalysisPayload,
+  subset: string,
+  species: string,
+  range?: NumericalRangeFilter
+): PlotData {
   const plots = payload.stress?.plots
   if (!plots) return { label: "Stress component", unit: payload.units?.stress, points: [] }
-  const records = payload.raw_data?.records ?? []
-  const points = plots.ref_components.map((reference, index) => {
-    const structure = plots.structures[index]
-    const record = records[structure]
-
-    return {
-      structure,
-      component: plots.components[index],
-      subset: record?.subset,
-      reference,
-      prediction: plots.pred_components[index],
-      residual: plots.pred_components[index] - reference,
-      speciesList: record?.atomic_number ?? [],
-    }
-  })
+  const points: PointMeta[] = []
+  for (let index = 0; index < plots.ref_components.length; index++) {
+    const point = stressRecord(payload, index)
+    if (subset && point.subset !== subset) continue
+    if (species && !structureHasSpecies(payload, point.structure, species)) continue
+    if (!recordMatchesRange(point, range)) continue
+    points.push(point)
+  }
 
   return {
     label: "Stress component",
     unit: payload.units?.stress,
-    points: points
-      .filter((point) => (!subset || point.subset === subset) && (!species || structureHasSpecies(payload, point.structure, species)))
-      .map(({ speciesList: _, ...point }) => point),
+    points
   }
 }
 
@@ -361,11 +466,12 @@ export function correlationRecords(
   tab: PropertyTab,
   subset: string,
   species: string,
+  range?: NumericalRangeFilter
 ): DashboardRecord[] {
-  if (tab === "energy") return energyData(payload, subset, species).points as DashboardRecord[]
-  if (tab === "stress") return stressData(payload, subset, species).points as DashboardRecord[]
+  if (tab === "energy") return energyData(payload, subset, species, range).points as DashboardRecord[]
+  if (tab === "stress") return stressData(payload, subset, species, range).points as DashboardRecord[]
 
-  return forceData(payload, "Magnitude", subset, species).points as DashboardRecord[]
+  return forceData(payload, "Magnitude", subset, species, range).points as DashboardRecord[]
 }
 
 // Build scatter points from two correlation quantities (a CorrelationQuantity is a valid
@@ -477,7 +583,12 @@ const magnitudeRow = (label: string, acc: Accumulator, unit?: string): MetricRow
 // decomposition relative to the reference force: parallel error (err·F̂_ref),
 // perpendicular error magnitude, and angle (deg, only for |F_ref| > 0.1). Mirrors the
 // definitions in the Python analyze_errors. Single pass over the (global) force arrays.
-export function forceMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
+export function forceMetricsRows(
+  payload: AnalysisPayload,
+  subset = "",
+  species = "",
+  range?: NumericalRangeFilter
+): MetricRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length) return []
   const mag = newAcc(), comp = newAcc()
@@ -486,6 +597,7 @@ export function forceMetricsRows(payload: AnalysisPayload, subset = "", species 
   for (let index = 0; index < plots.ref.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && plots.symbols?.[index] !== species) continue
+    if (range && !recordMatchesRange(forceRecord(payload, index), range)) continue
     const refMag = plots.ref_magnitude[index], predMag = plots.pred_magnitude[index]
     if (Number.isFinite(refMag) && Number.isFinite(predMag)) addError(mag, predMag - refMag)
     const ref = plots.ref[index], pred = plots.pred[index]
@@ -511,13 +623,19 @@ export function forceMetricsRows(payload: AnalysisPayload, subset = "", species 
 }
 
 // MAE, RMSE and signed bias of atomic energy E_a (a single quantity).
-export function energyMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
+export function energyMetricsRows(
+  payload: AnalysisPayload,
+  subset = "",
+  species = "",
+  range?: NumericalRangeFilter
+): MetricRow[] {
   const plots = payload.energy?.plots
   if (!plots?.ref_per_atom?.length) return []
   const acc = newAcc()
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && !(plots.species?.[index] ?? []).includes(species)) continue
+    if (range && !recordMatchesRange(energyRecord(payload, index), range)) continue
     const error = plots.pred_per_atom[index] - plots.ref_per_atom[index]
     if (Number.isFinite(error)) addError(acc, error)
   }
@@ -526,7 +644,12 @@ export function energyMetricsRows(payload: AnalysisPayload, subset = "", species
 }
 
 // MAE, RMSE and signed bias per stress-tensor component, plus an all-components row.
-export function stressMetricsRows(payload: AnalysisPayload, subset = "", species = ""): MetricRow[] {
+export function stressMetricsRows(
+  payload: AnalysisPayload,
+  subset = "",
+  species = "",
+  range?: NumericalRangeFilter
+): MetricRow[] {
   const plots = payload.stress?.plots
   if (!plots?.residual_components?.length) return []
   const records = payload.raw_data?.records ?? []
@@ -537,6 +660,7 @@ export function stressMetricsRows(payload: AnalysisPayload, subset = "", species
     const record = records[structure]
     if (subset && record?.subset !== subset) continue
     if (species && !structureHasSpecies(payload, structure, species)) continue
+    if (range && !recordMatchesRange(stressRecord(payload, index), range)) continue
     const residual = plots.residual_components[index]
     if (!Number.isFinite(residual)) continue
     const label = plots.components[index]
@@ -553,13 +677,19 @@ export function stressMetricsRows(payload: AnalysisPayload, subset = "", species
 // Per-species energy-error rows for the periodic-table heatmap. Energy errors are
 // per structure, so each structure's per-atom error is attributed to every species
 // it contains; a species' count is the number of structures containing it.
-export function energySpeciesRows(payload: AnalysisPayload, subset = "", species = ""): SpeciesRow[] {
+export function energySpeciesRows(
+  payload: AnalysisPayload,
+  subset = "",
+  species = "",
+  range?: NumericalRangeFilter
+): SpeciesRow[] {
   const plots = payload.energy?.plots
   if (!plots?.species || !plots.ref_per_atom?.length) return []
   const agg = new Map<string, Accumulator>()
   for (let index = 0; index < plots.species.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && !(plots.species[index] ?? []).includes(species)) continue
+    if (range && !recordMatchesRange(energyRecord(payload, index), range)) continue
     const error = plots.pred_per_atom[index] - plots.ref_per_atom[index]
     if (!Number.isFinite(error)) continue
     for (const symbol of new Set(plots.species[index] ?? [])) {
@@ -581,6 +711,7 @@ export function forceSpeciesRows(
   subset = "",
   species = "",
   quantity: ForceQuantity = "components",
+  range?: NumericalRangeFilter
 ): SpeciesRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length || !plots.symbols) return []
@@ -590,6 +721,7 @@ export function forceSpeciesRows(
     if (!symbol) continue
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && symbol !== species) continue
+    if (range && !recordMatchesRange(forceRecord(payload, index), range)) continue
     const values = forceQuantityValues(
       plots.ref[index], plots.pred[index], plots.ref_magnitude[index], plots.pred_magnitude[index], quantity,
     )
@@ -616,6 +748,7 @@ export function forceErrorBuckets(
   species: string,
   quantity: ForceQuantity,
   binBy: ForceBinBy,
+  range?: NumericalRangeFilter
 ): BucketRow[] {
   const plots = payload.forces?.plots
   if (!plots?.ref?.length) return []
@@ -623,6 +756,7 @@ export function forceErrorBuckets(
   for (let index = 0; index < plots.ref.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && plots.symbols?.[index] !== species) continue
+    if (range && !recordMatchesRange(forceRecord(payload, index), range)) continue
     const refMag = plots.ref_magnitude[index]
     if (!Number.isFinite(refMag)) continue
     // min_distances is null for atoms with no neighbor in the cutoff; Number(null) is 0
@@ -646,6 +780,7 @@ export function energyErrorBuckets(
   mode: "reference" | "size",
   subset: string,
   species = "",
+  range?: NumericalRangeFilter
 ): BucketRow[] {
   const plots = payload.energy?.plots
   if (!plots?.ref_per_atom?.length) return []
@@ -653,6 +788,7 @@ export function energyErrorBuckets(
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
     if (species && !(plots.species?.[index] ?? []).includes(species)) continue
+    if (range && !recordMatchesRange(energyRecord(payload, index), range)) continue
     const ref = plots.ref_per_atom[index]
     const pred = plots.pred_per_atom[index]
     const dim = mode === "size" ? Number(plots.n_atoms?.[index]) : ref
@@ -663,9 +799,26 @@ export function energyErrorBuckets(
   return bucketize(items, count, mode === "size" ? 0 : 2)
 }
 
-function structureHasSpecies(payload: AnalysisPayload, structure: number, species: string): boolean {
+// True when the structure contains the species, defaulting to true when species data
+// is unavailable. Backed by a cached structure->species map so the lookup is O(1):
+// callers invoke this once per record, and a linear `indexOf` here would be O(N^2).
+export function structureHasSpecies(
+  payload: AnalysisPayload,
+  structure: number,
+  species: string
+): boolean {
   const energy = payload.energy?.plots
-  const index = energy?.structures?.indexOf(structure) ?? structure
+  if (!energy?.species) return true
+  // Without a structures array, the species list is indexed by structure id directly.
+  if (!energy.structures) return energy.species[structure]?.includes(species) ?? true
 
-  return energy?.species?.[index]?.includes(species) ?? true
+  let byStructure = structureSpeciesCache.get(energy)
+  if (!byStructure) {
+    byStructure = new Map()
+    energy.structures.forEach((id, index) => byStructure!.set(id, energy.species![index]))
+    structureSpeciesCache.set(energy, byStructure)
+  }
+  const list = byStructure.get(structure)
+
+  return list ? list.includes(species) : true
 }

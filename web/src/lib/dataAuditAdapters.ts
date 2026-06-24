@@ -2,8 +2,14 @@ import type { DistributionData } from "./distribution"
 import type { AnalysisPayload } from "./payload"
 import type { DashboardRecord } from "./records"
 import { buildScatter, type ScatterData } from "./scatter"
+import { structureHasSpecies } from "./adapters"
 import { REFERENCE_QUANTITIES, type ReferenceBase, type ReferenceQuantity } from "./dataAuditPresentation"
 import { median, minMax } from "./stats"
+
+const referenceRecordCache = new WeakMap<
+  AnalysisPayload,
+  Map<ReferenceBase, DashboardRecord[]>
+>()
 
 export function availableReferenceQuantities(payload: AnalysisPayload): ReferenceQuantity[] {
   const hasForces = Boolean(payload.forces?.plots?.ref?.length)
@@ -31,69 +37,121 @@ export function referenceRecords(
   subset: string,
   species: string,
 ): DashboardRecord[] {
+  const records = rawReferenceRecords(payload, base)
+  if (base === "energy") {
+    return records
+      .filter(
+        (record) =>
+          (!subset || record.subset === subset) &&
+          (!species || (record.speciesList as string[]).includes(species))
+      )
+      .map(({ speciesList: _, ...record }) => record)
+  }
+  if (base === "stress") {
+    return records
+      .filter(
+        (record) =>
+          (!subset || record.subset === subset) &&
+          (!species || structureHasSpecies(payload, record.structure, species))
+      )
+  }
+
+  return records.filter(
+    (record) => (!subset || record.subset === subset) && (!species || record.species === species)
+  )
+}
+
+function rawReferenceRecords(payload: AnalysisPayload, base: ReferenceBase): DashboardRecord[] {
+  let cache = referenceRecordCache.get(payload)
+  if (!cache) {
+    cache = new Map()
+    referenceRecordCache.set(payload, cache)
+  }
+  const cached = cache.get(base)
+  if (cached) return cached
+
+  let records: DashboardRecord[] = []
   if (base === "energy") {
     const plots = payload.energy?.plots
-    if (!plots) return []
-
-    return plots.ref_per_atom
-      .map((reference, index) => ({
+    records =
+      plots?.ref_per_atom.map((reference, index) => ({
         structure: plots.structures?.[index] ?? index,
         subset: plots.subsets?.[index],
         reference,
         n_atoms: plots.n_atoms?.[index],
-        speciesList: plots.species?.[index] ?? [],
-      }))
-      .filter((record) => (!subset || record.subset === subset) && (!species || record.speciesList.includes(species)))
-      .map(({ speciesList: _, ...record }) => record)
-  }
-  if (base === "stress") {
+        speciesList: plots.species?.[index] ?? []
+      })) ?? []
+  } else if (base === "stress") {
     const plots = payload.stress?.plots
-    if (!plots) return []
-    const records = payload.raw_data?.records ?? []
-
-    return plots.ref_components
-      .map((reference, index) => ({
+    const rawRecords = payload.raw_data?.records ?? []
+    records =
+      plots?.ref_components.map((reference, index) => ({
         structure: plots.structures[index],
         component: plots.components[index],
-        subset: records[plots.structures[index]]?.subset,
-        reference,
-      }))
-      .filter(
-        (record) =>
-          (!subset || record.subset === subset) &&
-          (!species || structureHasSpecies(payload, record.structure, species)),
-      )
-  }
-  if (base === "magmom") {
+        subset: rawRecords[plots.structures[index]]?.subset,
+        reference
+      })) ?? []
+  } else if (base === "magmom") {
     const plots = payload.reference_magmom?.plots
-    if (!plots) return []
-
-    return plots.ref.map((reference, index) => ({
-      structure: plots.structures[index],
-      atom: plots.atoms?.[index] ?? index,
-      species: plots.symbols?.[index],
-      subset: plots.subsets?.[index],
-      min_distance: plots.min_distances?.[index],
-      magmom_magnitude_reference: plots.ref_magnitude[index],
-      mx_reference: reference[0],
-      my_reference: reference[1],
-      mz_reference: reference[2],
-    })).filter((record) => (!subset || record.subset === subset) && (!species || record.species === species))
+    records =
+      plots?.ref.map((reference, index) => ({
+        structure: plots.structures[index],
+        atom: plots.atoms?.[index] ?? index,
+        species: plots.symbols?.[index],
+        subset: plots.subsets?.[index],
+        min_distance: plots.min_distances?.[index],
+        magmom_magnitude_reference: plots.ref_magnitude[index],
+        mx_reference: reference[0],
+        my_reference: reference[1],
+        mz_reference: reference[2]
+      })) ?? []
+  } else {
+    const plots = payload.forces?.plots
+    records =
+      plots?.ref.map((reference, index) => ({
+        structure: plots.structures[index],
+        atom: plots.atoms?.[index] ?? index,
+        species: plots.symbols?.[index],
+        subset: plots.subsets?.[index],
+        min_distance: plots.min_distances?.[index],
+        magnitude_reference: plots.ref_magnitude[index],
+        fx_reference: reference[0],
+        fy_reference: reference[1],
+        fz_reference: reference[2]
+      })) ?? []
   }
-  const plots = payload.forces?.plots
-  if (!plots) return []
+  cache.set(base, records)
 
-  return plots.ref.map((reference, index) => ({
-    structure: plots.structures[index],
-    atom: plots.atoms?.[index] ?? index,
-    species: plots.symbols?.[index],
-    subset: plots.subsets?.[index],
-    min_distance: plots.min_distances?.[index],
-    magnitude_reference: plots.ref_magnitude[index],
-    fx_reference: reference[0],
-    fy_reference: reference[1],
-    fz_reference: reference[2],
-  })).filter((record) => (!subset || record.subset === subset) && (!species || record.species === species))
+  return records
+}
+
+export function filterReferenceRecordsBySelection(
+  records: DashboardRecord[],
+  matches: DashboardRecord[],
+  quantity: ReferenceQuantity
+): DashboardRecord[] {
+  const structures = new Set(matches.map((record) => record.structure))
+  const atoms = new Set(
+    matches
+      .filter((record) => record.atom !== undefined)
+      .map((record) => `${record.structure}-${record.atom}`)
+  )
+  const components = new Set(
+    matches
+      .filter((record) => record.component !== undefined)
+      .map((record) => `${record.structure}-${record.component}`)
+  )
+
+  return records.filter((record) => {
+    if (quantity.level === "atom" && record.atom !== undefined) {
+      return atoms.has(`${record.structure}-${record.atom}`)
+    }
+    if (quantity.base === "stress" && record.component !== undefined) {
+      return components.has(`${record.structure}-${record.component}`)
+    }
+
+    return structures.has(record.structure)
+  })
 }
 
 export const referenceValue = (record: DashboardRecord, quantity: ReferenceQuantity): number => {
@@ -234,9 +292,3 @@ export function referenceScatter(
   return buildScatter(records, axis(xQuantity), axis(yQuantity))
 }
 
-function structureHasSpecies(payload: AnalysisPayload, structure: number, species: string): boolean {
-  const energy = payload.energy?.plots
-  const index = energy?.structures?.indexOf(structure) ?? structure
-
-  return energy?.species?.[index]?.includes(species) ?? true
-}

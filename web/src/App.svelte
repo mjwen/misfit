@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte"
   import MetricCards from "./lib/MetricCards.svelte"
   import ScatterPair from "./lib/ScatterPair.svelte"
   import CorrelationScatter from "./lib/CorrelationScatter.svelte"
@@ -32,6 +33,7 @@
     stressMetricsRows,
     type ForceBinBy,
     type BucketStrategy,
+    type NumericalRangeFilter
   } from "./lib/adapters"
   import type { DashboardRecord } from "./lib/records"
   import { categoricalPalettes } from "./lib/colorSchemes"
@@ -55,6 +57,11 @@
     type PropertyTab,
   } from "./lib/propertyPresentation"
   import type { OutlierTableKey } from "./lib/outliers"
+  import {
+    availableReferenceQuantities,
+    referenceRecords,
+    referenceUnit
+  } from "./lib/dataAuditAdapters"
 
   const baseUrl = import.meta.env.BASE_URL
 
@@ -68,6 +75,12 @@
   let detailTab = $state<PropertyTab | null>(null)
   let subset = $state("")
   let species = $state("")
+  let rangeQuantity = $state("")
+  let rangeLower = $state(0)
+  let rangeUpper = $state(0)
+  let initializedRangeKey = $state("")
+  let filtering = $state(false)
+  let filterRequest = 0
   let forceView: ForceView = $state("Magnitude")
   let outlierField = $state(FORCE_OUTLIER_QUANTITIES[0].value)
   let outlierRowCount = $state(10)
@@ -121,15 +134,6 @@
       : payload,
   )
   const tabLabel = $derived(activeTab.replace("_", " "))
-  // The prediction tabs (energy/forces/stress/magnetic_forces) pair reference with
-  // prediction; "overview" and the reference-only "data" tab have no parity data.
-  const activeData = $derived(
-    forcePayload && forceLike
-      ? plotData(forcePayload, "forces", forceView, subset, species)
-      : payload && (activeTab === "energy" || activeTab === "stress")
-        ? plotData(payload, activeTab, forceView, subset, species)
-        : null,
-  )
   // Correlation scatter uses the same (possibly remapped) force-shaped payload and tab as the
   // rest of the panel, so magnetic forces reuse the force quantities with the right unit.
   const correlationList = $derived(
@@ -140,14 +144,131 @@
         : [],
   )
   const correlationOptions = $derived(correlationList.map((item) => ({ value: item.value, label: item.label, tex: item.tex, group: item.group })))
+  const dataRangeQuantities = $derived(
+    payload && activeTab === "data" ? availableReferenceQuantities(payload) : []
+  )
+  const dataRangeOptions = $derived(
+    dataRangeQuantities.map((item) => ({
+      value: item.value,
+      label: item.label,
+      tex: item.tex,
+      group: item.domain
+    }))
+  )
+  const rangeOptions = $derived(activeTab === "data" ? dataRangeOptions : correlationOptions)
+  const selectedDataRangeQuantity = $derived(
+    dataRangeQuantities.find((item) => item.value === rangeQuantity)
+  )
+  const selectedCorrelationRangeQuantity = $derived(
+    correlationList.find((item) => item.value === rangeQuantity)
+  )
+  const selectedRangeQuantity = $derived(
+    activeTab === "data" ? selectedDataRangeQuantity : selectedCorrelationRangeQuantity
+  )
+  const rangeSourceRecords = $derived.by(() => {
+    if (!selectedRangeQuantity) return []
+    if (payload && activeTab === "data" && selectedDataRangeQuantity) {
+      return referenceRecords(payload, selectedDataRangeQuantity.base, "", "")
+    }
+    if (forcePayload && forceLike) {
+      return correlationRecords(forcePayload, "forces", "", "")
+    }
+    if (payload && (activeTab === "energy" || activeTab === "stress")) {
+      return correlationRecords(payload, activeTab, "", "")
+    }
+
+    return []
+  })
+  const rangeDomain = $derived.by(() => {
+    if (!selectedRangeQuantity) return null
+    let min = Infinity
+    let max = -Infinity
+    for (const record of rangeSourceRecords) {
+      const value = record[selectedRangeQuantity.valueKey]
+      if (typeof value !== "number" || !Number.isFinite(value)) continue
+      if (value < min) min = value
+      if (value > max) max = value
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return null
+
+    return { min, max }
+  })
+  const rangeMin = $derived(rangeDomain?.min ?? NaN)
+  const rangeMax = $derived(rangeDomain?.max ?? NaN)
+  const rangeStep = $derived.by(() => {
+    if (!rangeDomain) return 1
+    if (
+      selectedRangeQuantity?.value === "n_atoms" ||
+      (selectedRangeQuantity &&
+        "integer" in selectedRangeQuantity &&
+        selectedRangeQuantity.integer)
+    ) {
+      return 1
+    }
+    const span = rangeDomain.max - rangeDomain.min
+
+    return span > 0 ? span / 200 : Math.max(Math.abs(rangeDomain.min) / 200, 1e-6)
+  })
+  const rangeUnit = $derived(
+    payload && activeTab === "data" && selectedDataRangeQuantity
+      ? referenceUnit(payload, selectedDataRangeQuantity)
+      : selectedRangeQuantity?.unit
+  )
+  $effect(() => {
+    if (rangeQuantity && !selectedRangeQuantity) rangeQuantity = ""
+  })
+  $effect(() => {
+    if (!rangeQuantity) initializedRangeKey = ""
+  })
+  $effect(() => {
+    const key = `${activeTab}:${rangeQuantity}:${rangeMin}:${rangeMax}`
+    if (!rangeDomain || key === initializedRangeKey) return
+    rangeLower = rangeDomain.min
+    rangeUpper = rangeDomain.max
+    initializedRangeKey = key
+  })
+  const numericalRange = $derived<NumericalRangeFilter | undefined>(
+    selectedRangeQuantity && rangeDomain
+      ? {
+          valueKey: selectedRangeQuantity.valueKey,
+          min: rangeLower,
+          max: rangeUpper
+        }
+      : undefined
+  )
+  const rangePlotKey = $derived(`${rangeQuantity}-${rangeLower}-${rangeUpper}`)
+
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+  async function applyRangeFilter(lower: number, upper: number) {
+    const request = ++filterRequest
+    filtering = true
+    await tick()
+    await nextFrame()
+    if (request !== filterRequest) return
+    rangeLower = lower
+    rangeUpper = upper
+    await tick()
+    await nextFrame()
+    if (request === filterRequest) filtering = false
+  }
+  // The prediction tabs (energy/forces/stress/magnetic_forces) pair reference with
+  // prediction; "overview" and the reference-only "data" tab have no parity data.
+  const activeData = $derived(
+    forcePayload && forceLike
+      ? plotData(forcePayload, "forces", forceView, subset, species, numericalRange)
+      : payload && (activeTab === "energy" || activeTab === "stress")
+        ? plotData(payload, activeTab, forceView, subset, species, numericalRange)
+        : null
+  )
   const correlationXQ = $derived(correlationList.find((item) => item.value === correlationX) ?? correlationList[0])
   const correlationYQ = $derived(correlationList.find((item) => item.value === correlationY) ?? correlationList[0])
   const correlationDataPoints = $derived(
     forcePayload && forceLike
-      ? correlationRecords(forcePayload, "forces", subset, species)
+      ? correlationRecords(forcePayload, "forces", subset, species, numericalRange)
       : payload && (activeTab === "energy" || activeTab === "stress")
-        ? correlationRecords(payload, activeTab, subset, species)
-        : [],
+        ? correlationRecords(payload, activeTab, subset, species, numericalRange)
+        : []
   )
   const correlationData = $derived(
     correlationXQ && correlationYQ ? correlationScatter(correlationDataPoints, correlationXQ, correlationYQ) : null,
@@ -172,7 +293,14 @@
     // one-row-per-atom list (every decomposition field present) and rank by the absolute
     // value of the separately-selected error quantity.
     const magnitude = (value: unknown) => Math.abs(typeof value === "number" ? value : NaN) || 0
-    const ranked = plotData(forcePayload, "forces", "Magnitude", subset, species).points.toSorted(
+    const ranked = plotData(
+      forcePayload,
+      "forces",
+      "Magnitude",
+      subset,
+      species,
+      numericalRange
+    ).points.toSorted(
       (left, right) => magnitude(right[outlierField]) - magnitude(left[outlierField]),
     )
     // Optionally keep only the worst-ranked atom of each configuration. De-duplicate before
@@ -194,7 +322,13 @@
   let forceSpeciesQuantity = $state<ForceQuantity>("magnitude")
   const speciesRows = $derived(
     forcePayload && forceLike
-      ? (forceSpeciesRows(forcePayload, subset, species, forceSpeciesQuantity) as unknown as Record<string, unknown>[])
+      ? (forceSpeciesRows(
+          forcePayload,
+          subset,
+          species,
+          forceSpeciesQuantity,
+          numericalRange
+        ) as unknown as Record<string, unknown>[])
       : [],
   )
   const forceSpeciesMeta = $derived(
@@ -231,19 +365,33 @@
   let detailBucketCount = $state(2)
   let detailBucketStrategy = $state<BucketStrategy>("width")
   const energyBuckets = $derived(
-    payload && activeTab === "energy" ? energyErrorBuckets(payload, energyBucketCount, energyBucketX, subset, species) : [],
+    payload && activeTab === "energy"
+      ? energyErrorBuckets(
+          payload,
+          energyBucketCount,
+          energyBucketX,
+          subset,
+          species,
+          numericalRange
+        )
+      : []
   )
   const energySpecies = $derived(
-    payload && activeTab === "energy" ? (energySpeciesRows(payload, subset, species) as unknown as Record<string, unknown>[]) : [],
+    payload && activeTab === "energy"
+      ? (energySpeciesRows(payload, subset, species, numericalRange) as unknown as Record<
+          string,
+          unknown
+        >[])
+      : []
   )
   const tabMetrics = $derived(
     !payload || activeTab === "overview" || activeTab === "data"
       ? []
       : activeTab === "energy"
-        ? energyMetricsRows(payload, subset, species)
+        ? energyMetricsRows(payload, subset, species, numericalRange)
         : forceLike && forcePayload
-          ? forceMetricsRows(forcePayload, subset, species)
-          : stressMetricsRows(payload, subset, species),
+          ? forceMetricsRows(forcePayload, subset, species, numericalRange)
+          : stressMetricsRows(payload, subset, species, numericalRange)
   )
   const tabMetricsUnit = $derived(
     activeTab === "energy" ? payload?.units?.energy_per_atom : forceLike ? forcePayload?.units?.force : payload?.units?.stress,
@@ -339,13 +487,25 @@
     forceLike ? FORCE_ROW_DEFS : activeTab === "stress" ? STRESS_ROW_DEFS : ENERGY_ROW_DEFS,
   )
   const forceBuckets = $derived(
-    forcePayload ? forceErrorBuckets(forcePayload, forceBucketCount, subset, species, forceQuantity, forceBucketX) : [],
+    forcePayload
+      ? forceErrorBuckets(
+          forcePayload,
+          forceBucketCount,
+          subset,
+          species,
+          forceQuantity,
+          forceBucketX,
+          numericalRange
+        )
+      : []
   )
   // Per-component stress error bars reuse the same client-side rows as the metrics
   // table, minus the pooled "All components" row.
   const stressBars = $derived(
     payload && activeTab === "stress"
-      ? (stressMetricsRows(payload, subset, species).filter((row) => row.label !== "All components") as unknown as Record<string, unknown>[])
+      ? (stressMetricsRows(payload, subset, species, numericalRange).filter(
+          (row) => row.label !== "All components"
+        ) as unknown as Record<string, unknown>[])
       : [],
   )
   const overviewEnergyMetrics = $derived(payload ? energyMetricsRows(payload, subset, species) : [])
@@ -356,7 +516,14 @@
   const forceQtyMeta = $derived(FORCE_QUANTITIES.find((q) => q.value === forceQuantity) ?? FORCE_QUANTITIES[0])
   const histogramData = $derived(
     forcePayload && activeTab !== "overview" && activeTab !== "data"
-      ? residualData(forcePayload, forceTab, forceHistogramQuantity, subset, species)
+      ? residualData(
+          forcePayload,
+          forceTab,
+          forceHistogramQuantity,
+          subset,
+          species,
+          numericalRange
+        )
       : null,
   )
   // Shared categorical palette applied to every bar chart in the dashboard.
@@ -365,7 +532,7 @@
   )
   const detailGroups = $derived.by(() => {
     if (!forcePayload || !detailTab) return []
-    const data = plotData(forcePayload, forceTab, forceView, subset, species)
+    const data = plotData(forcePayload, forceTab, forceView, subset, species, numericalRange)
     // Every tab buckets on the per-point reference value (reference energy / force / stress).
     return bucketPlotData(data, detailBucketCount, (point) => point.reference, detailBucketStrategy)
   })
@@ -427,6 +594,7 @@
     detailTab = null
     subset = ""
     species = ""
+    rangeQuantity = ""
     closeInspector()
   }
 
@@ -457,7 +625,7 @@
   function selectEnergySpecies(row: Record<string, unknown>) {
     if (!payload) return
     const symbol = String(row.symbol ?? "")
-    const points = plotData(payload, "energy", forceView, subset, symbol).points
+    const points = plotData(payload, "energy", forceView, subset, symbol, numericalRange).points
       .toSorted((left, right) => Math.abs(right.residual) - Math.abs(left.residual))
       .slice(0, 30)
     selectRecords(`Structures containing ${symbol}`, points)
@@ -534,7 +702,23 @@
     </section>
 
     {#if activeTab !== "overview"}
-      <Filters bind:subset bind:species {subsets} {speciesOptions} context={tabLabel} />
+      <Filters
+        bind:subset
+        bind:species
+        bind:rangeQuantity
+        bind:rangeLower
+        bind:rangeUpper
+        {subsets}
+        {speciesOptions}
+        {rangeOptions}
+        {rangeMin}
+        {rangeMax}
+        {rangeStep}
+        {rangeUnit}
+        {filtering}
+        onRangeCommit={applyRangeFilter}
+        context={tabLabel}
+      />
     {/if}
 
     {#if detailTab}
@@ -542,7 +726,7 @@
         title={`${(detailTab[0].toUpperCase() + detailTab.slice(1)).replace("_", " ")} parity and residuals by bucket`}
         description={detailDescription}
         groups={detailGroups}
-        plotKey={`${detailTab}-bucket-${subset}-${species}-${forceView}`}
+        plotKey={`${detailTab}-bucket-${subset}-${species}-${forceView}-${rangePlotKey}`}
         onback={() => { detailTab = null; closeInspector() }}
         onselect={selectRecords}
       >
@@ -593,6 +777,8 @@
         {payload}
         {subset}
         {species}
+        rangeFilter={numericalRange}
+        rangeQuantity={selectedDataRangeQuantity}
         hasSubsets={subsets.length > 0}
         bind:orders={outlierColumnOrders}
         onselect={selectRecords}
@@ -614,8 +800,8 @@
           </button>
         </div>
         {#if activeTab === "forces" && payload.forces?.auto_note}<p class="auto-note">{payload.forces.auto_note.replaceAll("**", "")}</p>{/if}
-        {#key `${activeTab}-${forceView}-${subset}-${species}`}
-          <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}`} onselect={selectRecords}>
+        {#key `${activeTab}-${forceView}-${subset}-${species}-${rangePlotKey}`}
+          <ScatterPair data={activeData} plotKey={`${activeTab}-${forceView}-${subset}-${species}-${rangePlotKey}`} onselect={selectRecords}>
             {#snippet controls()}
               {#if forceLike}
                 <label>Quantity<SelectControl id="force-view" bind:value={forceView} options={FORCE_VIEWS} /></label>
@@ -692,7 +878,7 @@
             bind:yValue={correlationY}
             data={correlationData}
             idPrefix="correlation"
-            plotKey={`correlation-${activeTab}-${correlationX}-${correlationY}-${subset}-${species}`}
+            plotKey={`correlation-${activeTab}-${correlationX}-${correlationY}-${subset}-${species}-${rangePlotKey}`}
             onselect={selectRecords}
           />
         </section>

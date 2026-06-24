@@ -2,6 +2,7 @@
   import katex from "katex"
   import {
     availableReferenceQuantities,
+    filterReferenceRecordsBySelection,
     referenceCoverageRows,
     referenceDistribution,
     referenceOutliers,
@@ -11,6 +12,8 @@
     referenceUnit,
   } from "./dataAuditAdapters"
   import { referenceGroupColumns } from "./dataAuditPresentation"
+  import type { ReferenceQuantity } from "./dataAuditPresentation"
+  import type { NumericalRangeFilter } from "./adapters"
   import type { AnalysisPayload } from "./payload"
   import { formatMetric } from "./payload"
   import type { OutlierTableKey } from "./outliers"
@@ -26,6 +29,8 @@
     payload,
     subset,
     species,
+    rangeFilter,
+    rangeQuantity,
     hasSubsets,
     orders = $bindable(),
     onselect,
@@ -33,6 +38,8 @@
     payload: AnalysisPayload
     subset: string
     species: string
+    rangeFilter?: NumericalRangeFilter
+    rangeQuantity?: ReferenceQuantity
     hasSubsets: boolean
     orders: Record<OutlierTableKey, string[]>
     onselect: (title: string, records: DashboardRecord[]) => void
@@ -69,10 +76,28 @@
     })),
   )
   const quantity = $derived(quantities.find((item) => item.value === quantityValue) ?? quantities[0])
-  const activeRecords = $derived(quantity ? referenceRecords(payload, quantity.base, subset, species) : [])
-  const forceRecords = $derived(referenceRecords(payload, "force", subset, species))
+  const rangeMatches = $derived.by(() => {
+    if (!rangeFilter || !rangeQuantity) return []
+
+    return referenceRecords(payload, rangeQuantity.base, subset, species).filter((record) => {
+      const value = record[rangeFilter.valueKey]
+
+      return (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= rangeFilter.min &&
+        value <= rangeFilter.max
+      )
+    })
+  })
+  const activeRecords = $derived(
+    quantity ? filterByRange(referenceRecords(payload, quantity.base, subset, species)) : []
+  )
+  const forceRecords = $derived(filterByRange(referenceRecords(payload, "force", subset, species)))
   const hasMagmom = $derived(payload.reference_magmom?.available === true)
-  const magmomRecords = $derived(hasMagmom ? referenceRecords(payload, "magmom", subset, species) : [])
+  const magmomRecords = $derived(
+    hasMagmom ? filterByRange(referenceRecords(payload, "magmom", subset, species)) : []
+  )
   const distribution = $derived(quantity ? referenceDistribution(payload, quantity, activeRecords) : null)
   const stats = $derived(distribution ? referenceStats(distribution.values) : null)
   const coverageRows = $derived(referenceCoverageRows(forceRecords, magmomRecords) as unknown as Record<string, unknown>[])
@@ -98,8 +123,16 @@
   const atomRankQuantity = $derived(atomQuantities.find((item) => item.value === atomRankBy) ?? atomQuantities[0])
   const structRankQuantity = $derived(structureQuantities.find((item) => item.value === structRankBy) ?? structureQuantities[0])
   const stressRankQuantity = $derived(stressQuantities[0])
-  const structRecords = $derived(structureQuantities.length ? referenceRecords(payload, "energy", subset, species) : [])
-  const stressRecords = $derived(stressQuantities.length ? referenceRecords(payload, "stress", subset, species) : [])
+  const structRecords = $derived(
+    structureQuantities.length
+      ? filterByRange(referenceRecords(payload, "energy", subset, species))
+      : []
+  )
+  const stressRecords = $derived(
+    stressQuantities.length
+      ? filterByRange(referenceRecords(payload, "stress", subset, species))
+      : []
+  )
   const atomOutliersRaw = $derived(atomRankQuantity ? referenceOutliers(atomRecords, atomRankQuantity, atomRecords.length) : [])
   const atomOutliers = $derived(
     atomGranularity === "structure" ? uniqueStructures(atomOutliersRaw).slice(0, atomRowCount) : atomOutliersRaw.slice(0, atomRowCount),
@@ -161,6 +194,12 @@
   function selectCoverageSpecies(row: Record<string, unknown>) {
     const symbol = String(row.symbol ?? "")
     onselect(`Species ${symbol}`, forceRecords.filter((record) => record.species === symbol).slice(0, 30))
+  }
+
+  function filterByRange(records: DashboardRecord[]): DashboardRecord[] {
+    if (!rangeFilter || !rangeQuantity) return records
+
+    return filterReferenceRecordsBySelection(records, rangeMatches, rangeQuantity)
   }
 
   function uniqueStructures(records: DashboardRecord[]): DashboardRecord[] {
