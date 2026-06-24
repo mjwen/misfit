@@ -61,13 +61,13 @@ h3 { font-size: 1.35rem; }
 .quantities-table td.q-text { color: #52635b; max-width: 48ch; white-space: normal; }
 .quantities-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .quantities-table tbody tr:hover :is(th, td) { background: #f4f8f3; }
-.dashboard-controls { position: sticky; z-index: 5; top: 0; display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; border: 1px solid #c9d2ca; border-radius: 0.75rem; padding: 0.55rem; background: rgba(242, 245, 239, 0.94); backdrop-filter: blur(14px); }
-.tabs, .filters { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.dashboard-controls { position: sticky; z-index: 5; top: 0; margin-top: 1rem; border: 1px solid #c9d2ca; border-radius: 0.75rem; padding: 0.55rem; background: rgba(242, 245, 239, 0.94); backdrop-filter: blur(14px); }
+.tabs { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
 .tabs button, .text-button { border: 0; border-radius: 0.55rem; padding: 0.65rem 0.85rem; background: transparent; color: #52635b; }
 .tabs button.active { background: #17221e; color: white; }
 .tabs button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tabs button small { display: block; font-size: 0.55rem; }
-.filters label, .view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label, .plot-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
+.view-controls label, .bar-title label, .outlier-controls label, .outlier-controls .field-label, .plot-controls .field-label { display: flex; gap: 0.45rem; align-items: center; color: #52635b; font-size: 0.75rem; font-weight: 400; text-transform: uppercase; }
 .outlier-controls .field, .plot-controls .field { display: flex; gap: 0.45rem; align-items: center; }
 /* Wrap controls + table in one centered block sized to the table, so right-aligned
    controls land on the table's right edge regardless of how wide the table is. */
@@ -89,6 +89,9 @@ h3 { font-size: 1.35rem; }
 /* Sections are spacing-only groups; their figures/panels carry the boxes, so the
    outer card border is dropped to avoid box-in-box nesting. */
 .section-card { margin-top: 10rem; }
+/* Tighten the gap below the Filters region. Must live here, not in Filters.svelte:
+   scoped component styles can't target a sibling that follows the component's root. */
+.filters-region + .section-card { margin-top: 4rem; }
 .empty { margin-top: 1.5rem; border: 1px solid #c9d2ca; border-radius: 0.75rem; padding: clamp(1.2rem, 3vw, 2.3rem); background: rgba(255,255,255,0.72); }
 .section-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.5fr); gap: 2rem; align-items: end; margin-bottom: 1.4rem; }
 .section-heading p { margin: 0; }
@@ -169,6 +172,5 @@ tbody tr:hover { background: #eef4ef; }
   header, main, footer, main.with-inspector { width: calc(100% - 2rem); }
   .hero, .section-heading { grid-template-columns: 1fr; }
   .dashboard-controls { position: static; display: grid; }
-  .filters label { display: grid; }
   .hero-actions { justify-self: start; }
 }

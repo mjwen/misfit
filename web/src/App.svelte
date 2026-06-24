@@ -9,6 +9,7 @@
   import OutlierTable from "./lib/OutlierTable.svelte"
   import NumberSlider from "./lib/NumberSlider.svelte"
   import SelectControl from "./lib/SelectControl.svelte"
+  import Filters from "./lib/Filters.svelte"
   import SpeciesPeriodicTable from "./lib/SpeciesPeriodicTable.svelte"
   import Inspector from "./lib/Inspector.svelte"
   import katex from "katex"
@@ -530,12 +531,11 @@
           </button>
         {/each}
       </nav>
-      <div class="filters">
-        <label>Subset<SelectControl id="subset-filter" bind:value={subset} options={[{ value: "", label: "All subsets" }, ...subsets.map((value) => ({ value, label: value }))]} /></label>
-        <label>Species<SelectControl id="species-filter" bind:value={species} options={[{ value: "", label: "All species" }, ...speciesOptions.map((value) => ({ value, label: value }))]} /></label>
-        {#if subset || species}<button class="text-button" onclick={() => { subset = ""; species = "" }}>Clear filters</button>{/if}
-      </div>
     </section>
+
+    {#if activeTab !== "overview"}
+      <Filters bind:subset bind:species {subsets} {speciesOptions} context={tabLabel} />
+    {/if}
 
     {#if detailTab}
       <BucketScatterDetails
