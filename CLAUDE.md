@@ -24,6 +24,24 @@ that payload — an interactive Svelte web dashboard (`web/`, hosted at
   workflow end-to-end, while `get_predictions.py` and
   `get_predictions_magnetic.py` show how CarNet predictions are generated.
 
+## Skills
+
+The [skills/](skills/) directory holds reusable, hypothesis-driven diagnostic playbooks
+for interpreting model errors and deciding next actions. Use these notes when an
+analysis raises a broader question than the dashboard can answer directly, such as
+whether a failure is caused by data quality, target-distribution tails, loss settings,
+or metric/reporting choices.
+
+- [skills/reference_only/](skills/reference_only/) — checks and training-planning
+  notes that can be run from reference structures, labels, metadata, and splits
+  alone, before any model predictions exist.
+- [skills/with_predictions/](skills/with_predictions/) — diagnostics and
+  training-response notes that use model predictions, residuals, training metadata, or
+  comparisons between trained models.
+
+Keep skills general and dataset-agnostic; dataset-specific numbers can appear only as
+illustrative examples when they clarify a reusable pattern.
+
 ## Agent quick path: run an analysis
 
 Run commands from the repository root. This produces deterministic paths an agent can
