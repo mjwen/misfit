@@ -10,7 +10,7 @@ from misfit.analyze_errors import build_payload
 
 
 def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze_args):
-    """Payload generation writes the analysis boundary future renderers consume."""
+    """Payload generation writes the analysis boundary the dashboard consumes."""
     args = analyze_args(
         pred=prediction_json.as_posix(),
         out_dir=tmp_path.as_posix(),
@@ -19,8 +19,7 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
 
     payload = build_payload(args)
 
-    assert payload["schema_version"] == 2
-    # max_scatter is a renderer choice (misfit plot), not an analysis input.
+    # max_scatter is a dashboard rendering choice, not an analysis input.
     assert "max_scatter" not in payload["config"]
     assert payload["provenance"]["structures_analyzed"] == 2
     assert payload["provenance"]["atoms_analyzed"] == 4
@@ -49,7 +48,7 @@ def test_build_payload_contains_core_sections(tmp_path, prediction_json, analyze
     } <= set(payload["raw_data"]["records"][0])
 
 
-def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_args):
+def test_payload_point_metadata_is_aligned(tmp_path, prediction_json, analyze_args):
     """Plot points carry the identifiers needed for linked dashboard selections."""
     args = analyze_args(pred=prediction_json.as_posix(), out_dir=str(tmp_path))
 
@@ -74,6 +73,41 @@ def test_schema_v2_point_metadata_is_aligned(tmp_path, prediction_json, analyze_
         "reference_count": 0,
         "total_structures": 2,
     }
+
+
+def test_build_payload_accepts_reference_only_input(
+    tmp_path, prediction_json, analyze_args
+):
+    """Input-only datasets still provide reference arrays for data audits."""
+    frame = pd.read_json(prediction_json).drop(columns=["pred_energy", "pred_forces"])
+    reference_json = tmp_path / "reference.json"
+    frame.to_json(reference_json)
+
+    payload = build_payload(
+        analyze_args(pred=reference_json.as_posix(), out_dir=str(tmp_path))
+    )
+
+    assert payload["provenance"]["structures_analyzed"] == 2
+    assert payload["provenance"]["atoms_analyzed"] == 4
+    assert payload["energy"]["metrics"] == []
+    assert payload["energy"]["outliers"] == []
+    assert "pred_per_atom" not in payload["energy"]["plots"]
+    assert len(payload["energy"]["plots"]["ref_per_atom"]) == 2
+    assert payload["forces"]["metrics"] == []
+    assert payload["forces"]["outliers"] == []
+    assert payload["forces"]["auto_note"] is None
+    assert "pred" not in payload["forces"]["plots"]
+    assert "pred_magnitude" not in payload["forces"]["plots"]
+    assert len(payload["forces"]["plots"]["ref"]) == 4
+    assert payload["findings"] == [
+        {
+            "severity": "warning",
+            "title": "Stress coverage",
+            "detail": "Reference stress is available for 0 of 2 structures.",
+            "tab": "stress",
+            "target": {"kind": "stress_coverage"},
+        }
+    ]
 
 
 def test_property_specific_huber_deltas_from_metadata(
@@ -143,12 +177,28 @@ def test_magnetic_forces_section(tmp_path, prediction_json, analyze_args):
     )
     assert base["magnetic_forces"] == {"available": False}
 
-    # With reference + predicted magnetic forces -> a forces-shaped, aligned section.
+    # With reference magnetic forces only -> reference arrays are available for audits.
     df = pd.read_json(prediction_json)
     df["magnetic_forces"] = [
         [[0.0, 0.0, 0.1], [0.0, 0.0, -0.1]],
         [[0.0, 0.05, 0.0], [0.0, -0.05, 0.0]],
     ]
+    mag_ref = tmp_path / "mag_ref.json"
+    df.drop(columns=["pred_energy", "pred_forces"]).to_json(mag_ref)
+
+    ref_payload = build_payload(
+        analyze_args(pred=mag_ref.as_posix(), out_dir=str(tmp_path))
+    )
+    ref_plots = ref_payload["magnetic_forces"]["plots"]
+    assert ref_payload["magnetic_forces"]["available"] is True
+    assert ref_payload["magnetic_forces"]["metrics"] == []
+    assert (
+        ref_payload["provenance"]["prediction_properties"]["magnetic_forces"] is False
+    )
+    assert "pred" not in ref_plots
+    assert len(ref_plots["ref"]) == 4
+
+    # With reference + predicted magnetic forces -> a forces-shaped, aligned section.
     df["pred_magnetic_forces"] = [
         [[0.0, 0.0, 0.12], [0.0, 0.0, -0.08]],
         [[0.0, 0.04, 0.0], [0.0, -0.06, 0.0]],
@@ -173,9 +223,7 @@ def test_magnetic_forces_section(tmp_path, prediction_json, analyze_args):
     assert payload["units"]["magnetic_force"].endswith("/μB")
 
 
-def test_schema_v2_stress_summaries_and_identifiers(
-    tmp_path, prediction_json, analyze_args
-):
+def test_stress_summaries_and_identifiers(tmp_path, prediction_json, analyze_args):
     """Stress summaries expose all tensor components and linked point identifiers."""
     frame = pd.read_json(prediction_json)
     frame["stress"] = [

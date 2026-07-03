@@ -2,9 +2,9 @@
 
 ## Install the Python package
 
-The `misfit` command line tool builds the analysis payload and renders the static
-report. We recommend installing it into a dedicated virtual environment (for example
-with [conda](https://docs.conda.io)). Clone the repository and install it:
+The `misfit` command line tool builds analysis files for the dashboard. We recommend
+installing it into a dedicated virtual environment (for example with
+[conda](https://docs.conda.io)). Clone the repository and install it:
 
 ```shell
 git clone https://github.com/mjwen/misfit.git

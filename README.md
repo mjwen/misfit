@@ -1,9 +1,10 @@
 # Misfit
 
-Visual diagnosis of model prediction errors.
+Visual audits of atomistic datasets and diagnosis of model prediction errors.
 
-Misfit scores a trained interatomic-potential model on a test set and helps pinpoint
-where its errors come from through an interactive web interface and static reports.
+Misfit audits reference datasets, scores trained interatomic-potential models on test
+sets, and helps pinpoint where prediction errors come from through an interactive web
+dashboard.
 
 Try the hosted interface at **<https://mjwen.github.io/misfit/>** using the bundled
 example analysis, or load your own analysis results.
@@ -21,6 +22,9 @@ environment. See the [installation guide](docs/user/install.md) for additional o
 
 ## Workflow
 
+If you only want to inspect a dataset before model evaluation, skip straight to
+`misfit analyze --pred reference_data.json` and open the result in the dashboard.
+
 ### 1. Generate predictions
 
 Run your model on a test set and save the reference and predicted energy, forces, and
@@ -34,10 +38,15 @@ misfit analyze --pred error_analysis_results/predictions.json
 
 ### 3. Diagnose
 
-Open the generated `analysis_payload.json` in the
-[hosted interface](https://mjwen.github.io/misfit/) to explore errors interactively.
+Open the generated analysis file in the
+[hosted interface](https://mjwen.github.io/misfit/) to explore the results
+interactively.
 
-See the [workflow guide](docs/user/workflow.md) for the complete process.
+See the [error analysis workflow](docs/user/error-analysis.md) for the complete process
+and [input data format](docs/user/input-format.md) for the JSON format.
+
+No predictions yet? Use the [data audit workflow](docs/user/data-audit.md) to inspect a
+reference-only dataset.
 
 ## Documentation
 

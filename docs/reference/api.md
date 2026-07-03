@@ -2,8 +2,8 @@
 
 The primary reusable Python function is
 `misfit.analyze_errors.build_payload(config)`, which takes an
-`misfit.analyze_errors.AnalyzeConfig` and builds the backend-neutral analysis payload
-consumed by renderers.
+`misfit.analyze_errors.AnalyzeConfig` and builds the analysis data used by the
+dashboard.
 
 See the [command-line guide](../user/cli.md) for command-line usage.
 

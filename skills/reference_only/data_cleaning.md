@@ -65,6 +65,86 @@ If the hypothesis is not supported:
 - Keep the records and look for other causes, such as symmetry-label artifacts,
   chemistry coverage, structure-label mismatch, or target imbalance.
 
+## Trajectory-Relative Force Outlier Records
+
+### Hypothesis
+
+A structure may not look extreme by a global force cutoff but can still be an
+outlier relative to other frames from the same MD trajectory or relaxation path.
+Conversely, a structure with a large absolute force may be normal for a
+high-energy trajectory and should not be treated as bad solely because the value
+is globally large. Trajectory-relative analysis separates local spikes from
+consistently high-force trajectories.
+
+### Method
+
+Use reference data only.
+
+1. Group records into trajectories using explicit provenance fields such as
+   original structure ID, ensemble, temperature, pressure, model/source name, and
+   trajectory or relaxation identity.
+2. Use explicit step metadata for ordering when available. Do not assume a
+   filename or ID suffix is the physical step.
+3. For each record, compute `max_force = max_i ||F_i||`.
+4. For each trajectory with enough frames, compute the median and MAD of
+   `max_force`.
+5. Convert MAD to a robust sigma with `robust_sigma = 1.4826 * MAD`.
+6. Compute `robust_z = (max_force - trajectory_median) / robust_sigma`.
+7. Flag a record only when all guards are satisfied:
+   - robust z-score is large,
+   - absolute `max_force` is physically meaningful,
+   - force ratio to the trajectory median is large.
+8. Write an appendix with trajectory ID, step, `max_force`, trajectory median,
+   upper threshold, robust z-score, force ratio, and frame count.
+
+### Observations From The Test
+
+Typical observations that support this hypothesis:
+
+- A record is far above its trajectory median even though it is below a global
+  hard cutoff.
+- A record has a large absolute force but is close to the trajectory median, so
+  it is not a local spike.
+- The same trajectory has many ordinary frames and one or a few force spikes.
+- A high-energy trajectory has many consistently large-force frames, suggesting
+  a distinct in-domain regime rather than isolated bad records.
+- The spike occurs on specific atoms or components and dominates model errors.
+- Neighboring sampled frames from the same source structure are much less
+  extreme.
+- A global force-outlier category misses some trajectory-local spikes, while a
+  trajectory-relative robust z-score catches them.
+
+Example pattern: a trajectory has median `max_force` near `1 eV/A`, but one
+frame has `max_force` above `10 eV/A`. A global `20 eV/A` cutoff would keep it,
+but a trajectory-relative robust z-score plus absolute and ratio guards would
+flag it as a local spike.
+
+Opposite example pattern: a trajectory has median `max_force` near `12 eV/A`,
+and a frame has `max_force` near `14 eV/A`. A global cutoff or global outlier
+score may call it large, but trajectory-relative diagnostics indicate that it is
+typical for that trajectory.
+
+### Actions To Take
+
+If the hypothesis is supported:
+
+- Add a distinct category or tag for trajectory-relative force outliers.
+- Report standard metrics with and without this tag.
+- For ordinary near-equilibrium training, remove or downweight these local
+  spikes.
+- Do not automatically remove globally large-force frames that are typical
+  within their own high-energy trajectory; treat them as a separate regime or
+  stress-test subset.
+- For robust MD training, keep them only with explicit sampling or loss policy.
+- Inspect whether spikes cluster by source structure, species, MD step, or
+  simulation settings.
+
+If the hypothesis is not supported:
+
+- Keep global force thresholds and reference-only integrity checks as the main
+  data-cleaning tools.
+- Investigate model-specific issues using prediction-aware diagnostics.
+
 ## Symmetry-Inconsistent Magnetic Moment Labels
 
 ### Hypothesis

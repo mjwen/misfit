@@ -182,7 +182,7 @@ function energyRecord(payload: AnalysisPayload, index: number): PointMeta & { sp
   let records = energyRecordCache.get(plots)
   if (!records) {
     records = plots.ref_per_atom.map((reference, recordIndex) => {
-      const prediction = plots.pred_per_atom[recordIndex]
+      const prediction = plots.pred_per_atom?.[recordIndex] ?? NaN
 
       return {
         structure: plots.structures?.[recordIndex] ?? recordIndex,
@@ -206,9 +206,9 @@ function forceRecord(payload: AnalysisPayload, index: number): DashboardRecord {
   let records = forceRecordCache.get(plots)
   if (!records) {
     records = plots.ref.map((reference, recordIndex) => {
-      const prediction = plots.pred[recordIndex]
+      const prediction = plots.pred?.[recordIndex] ?? [NaN, NaN, NaN]
       const referenceMagnitude = plots.ref_magnitude[recordIndex]
-      const predictionMagnitude = plots.pred_magnitude[recordIndex]
+      const predictionMagnitude = plots.pred_magnitude?.[recordIndex] ?? NaN
       const decomp = decomposeForceError(
         reference,
         prediction,
@@ -254,7 +254,7 @@ function stressRecord(payload: AnalysisPayload, index: number): PointMeta {
   if (!records) {
     records = plots.ref_components.map((reference, recordIndex) => {
       const structure = plots.structures[recordIndex]
-      const prediction = plots.pred_components[recordIndex]
+      const prediction = plots.pred_components?.[recordIndex] ?? NaN
 
       return {
         structure,
@@ -306,7 +306,9 @@ function forceData(
   range?: NumericalRangeFilter
 ): PlotData {
   const plots = payload.forces?.plots
-  if (!plots) return { label: "Force", unit: payload.units?.force, points: [] }
+  if (!plots?.pred || !plots.pred_magnitude) {
+    return { label: "Force", unit: payload.units?.force, points: [] }
+  }
   const axisViews = ["Fx", "Fy", "Fz"]
   const components = view === "All components" ? [0, 1, 2] : view === "Magnitude" ? [-1] : [axisViews.indexOf(view)]
   const points: PointMeta[] = []
@@ -346,7 +348,7 @@ function forceResidualData(
 ): DistributionData {
   const plots = payload.forces?.plots
   const meta = FORCE_RESIDUAL_QUANTITIES.find((option) => option.value === quantity) ?? FORCE_RESIDUAL_QUANTITIES[0]
-  if (!plots) return { label: meta.label, labelHtml: meta.axisLabel, unit: payload.units?.force, values: [] }
+  if (!plots?.pred || !plots.pred_magnitude) return { label: meta.label, labelHtml: meta.axisLabel, unit: payload.units?.force, values: [] }
   const values: number[] = []
   for (let index = 0; index < plots.ref.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
@@ -590,7 +592,7 @@ export function forceMetricsRows(
   range?: NumericalRangeFilter
 ): MetricRow[] {
   const plots = payload.forces?.plots
-  if (!plots?.ref?.length) return []
+  if (!plots?.ref?.length || !plots.pred || !plots.pred_magnitude) return []
   const mag = newAcc(), comp = newAcc()
   const axes = [newAcc(), newAcc(), newAcc()]
   const parallel = newAcc(), perpendicular = newAcc(), angle = newAcc()
@@ -630,7 +632,7 @@ export function energyMetricsRows(
   range?: NumericalRangeFilter
 ): MetricRow[] {
   const plots = payload.energy?.plots
-  if (!plots?.ref_per_atom?.length) return []
+  if (!plots?.ref_per_atom?.length || !plots.pred_per_atom) return []
   const acc = newAcc()
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
@@ -684,7 +686,7 @@ export function energySpeciesRows(
   range?: NumericalRangeFilter
 ): SpeciesRow[] {
   const plots = payload.energy?.plots
-  if (!plots?.species || !plots.ref_per_atom?.length) return []
+  if (!plots?.species || !plots.ref_per_atom?.length || !plots.pred_per_atom) return []
   const agg = new Map<string, Accumulator>()
   for (let index = 0; index < plots.species.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
@@ -714,7 +716,7 @@ export function forceSpeciesRows(
   range?: NumericalRangeFilter
 ): SpeciesRow[] {
   const plots = payload.forces?.plots
-  if (!plots?.ref?.length || !plots.symbols) return []
+  if (!plots?.ref?.length || !plots.symbols || !plots.pred || !plots.pred_magnitude) return []
   const agg = new Map<string, { acc: Accumulator; atoms: number }>()
   for (let index = 0; index < plots.ref.length; index++) {
     const symbol = plots.symbols[index]
@@ -751,7 +753,7 @@ export function forceErrorBuckets(
   range?: NumericalRangeFilter
 ): BucketRow[] {
   const plots = payload.forces?.plots
-  if (!plots?.ref?.length) return []
+  if (!plots?.ref?.length || !plots.pred || !plots.pred_magnitude) return []
   const items: { dim: number; values: number[] }[] = []
   for (let index = 0; index < plots.ref.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue
@@ -783,7 +785,7 @@ export function energyErrorBuckets(
   range?: NumericalRangeFilter
 ): BucketRow[] {
   const plots = payload.energy?.plots
-  if (!plots?.ref_per_atom?.length) return []
+  if (!plots?.ref_per_atom?.length || !plots.pred_per_atom) return []
   const items: { dim: number; values: number[] }[] = []
   for (let index = 0; index < plots.ref_per_atom.length; index++) {
     if (subset && plots.subsets?.[index] !== subset) continue

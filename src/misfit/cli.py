@@ -20,7 +20,7 @@ def cli() -> None:
     "--pred",
     required=True,
     type=click.Path(exists=True, dir_okay=False),
-    help="predictions.json with the dataset schema and pred_* columns.",
+    help="Input JSON with reference data and optional model predictions.",
 )
 @click.option(
     "--out-dir",
@@ -59,13 +59,13 @@ def cli() -> None:
     "--energy-unit",
     default="eV",
     show_default=True,
-    help="Energy-unit label for reports/plots; values are not converted.",
+    help="Energy-unit label for the analysis file; values are not converted.",
 )
 @click.option(
     "--length-unit",
     default="Å",
     show_default=True,
-    help="Length-unit label for reports/plots; values are not converted.",
+    help="Length-unit label for the analysis file; values are not converted.",
 )
 def analyze(
     pred: str,
@@ -78,7 +78,7 @@ def analyze(
     energy_unit: str,
     length_unit: str,
 ) -> None:
-    """Write analysis_payload.json from a prediction dump."""
+    """Write analysis_payload.json from reference data or model predictions."""
     config = AnalyzeConfig(
         pred=pred,
         out_dir=out_dir,
@@ -105,41 +105,6 @@ def analyze(
     payload_path = out / "analysis_payload.json"
     payload_path.write_text(json.dumps(payload, separators=(",", ":")))
     click.echo(f"[info] wrote {payload_path}")
-
-
-@cli.command()
-@click.option(
-    "--payload",
-    default="error_analysis_results/analysis_payload.json",
-    show_default=True,
-    type=click.Path(exists=True, dir_okay=False),
-    help="analysis_payload.json written by 'misfit analyze'.",
-)
-@click.option(
-    "--out-dir",
-    default=None,
-    type=click.Path(file_okay=False),
-    help="Output directory for report.md and figures/; defaults to the payload's parent.",
-)
-@click.option(
-    "--n-buckets",
-    default=10,
-    show_default=True,
-    help="Quantile buckets for the breakdown figures.",
-)
-@click.option(
-    "--max-scatter",
-    type=int,
-    default=None,
-    help="Maximum points per scatter plot; default plots all points.",
-)
-def plot(
-    payload: str, out_dir: str | None, n_buckets: int, max_scatter: int | None
-) -> None:
-    """Render the matplotlib report (report.md + figures/) from a payload."""
-    from .plot_matplotlib import render_report
-
-    render_report(payload, out_dir, n_buckets, max_scatter)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 # Installation and development
 
 Misfit is a mixed Python and web repository. The Python package (`src/misfit`) owns
-analysis, static reporting, and the payload schema; the Svelte/MatterViz app (`web/`) is
-the interactive dashboard. Model evaluation is performed separately, with a
+analysis and the analysis-file format; the Svelte/MatterViz app (`web/`) is the
+interactive dashboard. Model evaluation is performed separately, with a
 CarNet-specific helper provided as an example. The Python and web parts communicate
-through `analysis_payload.json` (schema version 2).
+through `analysis_payload.json`.
 
 ## Python package
 
@@ -49,16 +49,17 @@ The production build is written to `web/dist/`.
 The dashboard is organized as a guided diagnosis rather than a gallery of report
 figures:
 
-- `Overview` ranks backend-generated findings and headline metrics, while `Data audit`
+- `Overview` ranks precomputed findings and headline metrics, while `Data audit`
   surfaces input coverage and numerical-health information.
-- `Energy`, `Forces`, `Stress`, and optional `Magnetic forces` tabs share the same
-  parity, residual, breakdown, outlier, and inspector workflow where applicable.
-- Global subset and species filters apply across the property tabs.
-- Selecting a MatterViz point, density bin, bar, or outlier opens the linked inspector.
+- `Energy`, `Forces`, `Stress`, and optional `Magnetic forces` views share the same
+  comparison, largest-error, and inspector workflow where applicable.
+- Global subset and species filters apply across the property views.
+- Selecting a MatterViz point, density bin, bar, or listed structure opens the linked
+  inspector.
 
-Schema-v2 payloads carry point-to-structure, atom, species, subset, and tensor-component
-metadata for these linked interactions. Frontend code should consume the typed selectors
-and adapters under `web/src/lib` rather than reading raw payload records directly; raw
+Analysis files carry point-to-structure, atom, species, subset, and tensor-component
+metadata for these linked interactions. Dashboard code should use the typed selectors
+and adapters under `web/src/lib` rather than reading raw records directly; raw
 structures are retained only for the inspector's structure viewer.
 
 Python and YAML checks can be run with pre-commit; see [Code style](code_style.md) to

@@ -10,7 +10,7 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Created the standalone Misfit package from the original error-analysis tools.
-- Added a backend-neutral analysis payload and matplotlib report renderer.
+- Added a portable analysis file for the interactive dashboard.
 - Added project documentation and repository automation.
 
 ### Fixed

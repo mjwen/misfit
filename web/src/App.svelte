@@ -38,6 +38,10 @@
   import type { DashboardRecord } from "./lib/records"
   import { categoricalPalettes } from "./lib/colorSchemes"
   import {
+    hasEnergyPredictions,
+    hasForcePredictions,
+    hasMagneticForcePredictions,
+    hasStressPredictions,
     loadDemoPayload,
     readPayload,
     type AnalysisPayload,
@@ -112,7 +116,27 @@
   const subsets = $derived(payload ? availableSubsets(payload) : [])
   const speciesOptions = $derived(payload ? availableSpecies(payload) : [])
   const stressAvailable = $derived(payload?.stress?.available === true)
-  const magneticAvailable = $derived(payload?.magnetic_forces?.available === true)
+  const energyPredictionsAvailable = $derived(
+    payload ? hasEnergyPredictions(payload) : false
+  )
+  const forcePredictionsAvailable = $derived(
+    payload ? hasForcePredictions(payload) : false
+  )
+  const stressPredictionsAvailable = $derived(
+    payload ? hasStressPredictions(payload) : false
+  )
+  const magneticAvailable = $derived(
+    payload ? hasMagneticForcePredictions(payload) : false
+  )
+  const tabUnavailableReason = $derived.by(() => {
+    const reasons: Partial<Record<DashboardTab, string>> = {}
+    if (!energyPredictionsAvailable) reasons.energy = "No predictions"
+    if (!forcePredictionsAvailable) reasons.forces = "No predictions"
+    if (!stressAvailable) reasons.stress = "No references"
+    else if (!stressPredictionsAvailable) reasons.stress = "No predictions"
+
+    return reasons
+  })
   const dashboardTabs = $derived(
     [
       { value: "overview", label: "Overview" },
@@ -216,6 +240,13 @@
   )
   $effect(() => {
     if (rangeQuantity && !selectedRangeQuantity) rangeQuantity = ""
+  })
+  $effect(() => {
+    if (activeTab !== "overview" && activeTab !== "data" && tabUnavailableReason[activeTab]) {
+      activeTab = "data"
+      detailTab = null
+      closeInspector()
+    }
   })
   $effect(() => {
     if (!rangeQuantity) initializedRangeKey = ""
@@ -604,7 +635,7 @@
   }
 
   function activateFinding(tab: DashboardTab, target: Record<string, unknown>) {
-    if (tab === "stress" && !stressAvailable) return
+    if (tabUnavailableReason[tab]) return
     if (tab === "magnetic_forces" && !magneticAvailable) return
     activeTab = tab
     detailTab = null
@@ -688,14 +719,14 @@
     <section class="dashboard-controls">
       <nav class="tabs" aria-label="Dashboard sections">
         {#each dashboardTabs as tab}
-          {@const unavailable = tab.value === "stress" && !stressAvailable}
+          {@const unavailable = tabUnavailableReason[tab.value]}
           <button
             class:active={activeTab === tab.value}
-            disabled={unavailable}
+            disabled={Boolean(unavailable)}
             onclick={() => { activeTab = tab.value as DashboardTab; detailTab = null; closeInspector() }}
           >
             {tab.label}
-            {#if unavailable}<small>No references</small>{/if}
+            {#if unavailable}<small>{unavailable}</small>{/if}
           </button>
         {/each}
       </nav>
@@ -753,8 +784,8 @@
       </BucketScatterDetails>
     {:else if activeTab === "overview"}
       <MetricCards cards={[
-        { label: "Structures", value: overviewEnergyData?.points.length ?? payload.provenance.structures_analyzed, format: "integer" },
-        { label: "Atoms", value: overviewForceData?.points.length ?? payload.provenance.atoms_analyzed, format: "integer" },
+        { label: "Structures", value: payload.provenance.structures_analyzed, format: "integer" },
+        { label: "Atoms", value: payload.provenance.atoms_analyzed, format: "integer" },
         { label: ENERGY.metricLabel, value: metricFromRows(overviewEnergyMetrics, "Per atom"), unit: payload.units?.energy_per_atom },
         { label: "Forces MAE", value: metricFromRows(overviewForceMetrics, "All components"), unit: payload.units?.force },
         { label: "Stress MAE", value: metricFromRows(overviewStressMetrics, "All components"), unit: payload.units?.stress },

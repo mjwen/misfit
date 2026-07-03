@@ -1,10 +1,8 @@
-"""Build a backend-neutral error-analysis payload from model predictions.
+"""Build a dashboard analysis payload from reference data or model predictions.
 
-The payload is the analysis boundary for renderers. It contains provenance, formatted
-report tables, computed metrics, bucket summaries, outlier listings, and plot-ready raw
-arrays. The matplotlib renderer in ``plot_matplotlib.py`` consumes this payload to
-produce the legacy ``report.md`` and PDF figures; future web dashboards should consume
-this payload instead of recomputing from ``predictions.json``.
+The payload is the analysis boundary for the web dashboard. It contains provenance,
+computed metrics, audit summaries, outlier listings, and plot-ready arrays so the
+dashboard can stay fast and avoid recomputing from the source JSON.
 
 Example::
 
@@ -37,10 +35,8 @@ METRIC_GUIDE = [
 
 STRESS_COMPONENTS = ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"]
 
-# Bucket count for the server-side diagnostics that ship in the payload (the worst-range
-# findings and the overview min-neighbor-distance bar). The configurable bucket count is
-# a rendering choice and lives with the consumer: the web dashboard buckets client-side,
-# and the matplotlib renderer takes its own --n-buckets option.
+# Bucket count for the server-side diagnostics that ship in the payload. Detailed
+# interactive buckets are computed client-side in the dashboard.
 DIAGNOSTIC_BUCKETS = 10
 
 
@@ -49,7 +45,7 @@ class AnalyzeConfig:
     """Inputs for :func:`build_payload`, mirroring the ``misfit analyze`` CLI options.
 
     Args:
-        pred: Path to ``predictions.json`` (dataset schema + ``pred_*`` columns).
+        pred: Path to input JSON with reference data and optional predictions.
         out_dir: Directory the CLI writes ``analysis_payload.json`` into.
         delta: Override the Huber transition for saturation diagnostics.
         loss_type: Training loss type; ``"auto"`` reads the prediction metadata sidecar.
@@ -57,8 +53,8 @@ class AnalyzeConfig:
             reads the sidecar.
         top_outliers: Number of largest-residual records to list.
         min_species_count: Minimum atoms of an element to include it in per-species rows.
-        energy_unit: Energy-unit label for reports/plots; values are not converted.
-        length_unit: Length-unit label for reports/plots; values are not converted.
+        energy_unit: Energy-unit label for the dashboard; values are not converted.
+        length_unit: Length-unit label for the dashboard; values are not converted.
     """
 
     pred: str
@@ -279,15 +275,37 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     magnetic_force_unit = f"{energy_unit}/μB"
     magmom_unit = "μB"
 
-    n_at = torch.tensor([len(c) for c in df["coords"]], dtype=torch.float64)
-    e_ref = torch.tensor(df["energy"].to_list(), dtype=torch.float64)
-    e_pred = torch.tensor(df["pred_energy"].to_list(), dtype=torch.float64)
-    f_ref = torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["forces"]])
-    f_pred = torch.cat(
-        [torch.tensor(x, dtype=torch.float64) for x in df["pred_forces"]]
+    has_energy = "energy" in df.columns
+    has_energy_predictions = has_energy and "pred_energy" in df.columns
+    has_forces = "forces" in df.columns
+    has_force_predictions = has_forces and "pred_forces" in df.columns
+
+    structure_count = len(df)
+    atom_counts = [len(numbers) for numbers in df["atomic_number"]]
+    atom_count = sum(atom_counts)
+    n_at = torch.tensor(atom_counts, dtype=torch.float64)
+    e_ref = (
+        torch.tensor(df["energy"].to_list(), dtype=torch.float64)
+        if has_energy
+        else None
+    )
+    e_pred = (
+        torch.tensor(df["pred_energy"].to_list(), dtype=torch.float64)
+        if has_energy_predictions
+        else None
+    )
+    f_ref = (
+        torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["forces"]])
+        if has_forces
+        else None
+    )
+    f_pred = (
+        torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["pred_forces"]])
+        if has_force_predictions
+        else None
     )
     z = torch.cat([torch.tensor(x) for x in df["atomic_number"]])
-    struct = torch.repeat_interleave(torch.arange(len(df)), n_at.long())
+    struct = torch.repeat_interleave(torch.arange(structure_count), n_at.long())
     atom_index = torch.cat([torch.arange(int(count)) for count in n_at])
     structure_subsets = (
         df["subset"].astype(str).tolist()
@@ -299,6 +317,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
         sorted({symbol_of(int(atomic_number)) for atomic_number in numbers})
         for numbers in df["atomic_number"]
     ]
+    atom_symbols = [symbol_of(int(atomic_number)) for atomic_number in z]
 
     has_cell = "cell" in df.columns
     has_pbc = "pbc" in df.columns
@@ -317,84 +336,123 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             )
         )
     else:
-        mind = torch.full((int(n_at.sum()),), float("inf"), dtype=torch.float64)
+        mind = torch.full((atom_count,), float("inf"), dtype=torch.float64)
 
-    epa_pred, epa_ref = e_pred / n_at, e_ref / n_at
-    e_err = epa_pred - epa_ref
-    err = f_pred - f_ref
-    fc_err = err.abs().reshape(-1)
-    fa_err = err.norm(dim=-1)
-    mag_pred, mag_ref = f_pred.norm(dim=-1), f_ref.norm(dim=-1)
-    mag_diff = mag_pred - mag_ref
+    atom_plot_metadata = {
+        "structures": _jsonify(struct),
+        "atoms": _jsonify(atom_index),
+        "atomic_numbers": _jsonify(z),
+        "symbols": atom_symbols,
+        **({"subsets": atom_subsets} if "subset" in df.columns else {}),
+        **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
+    }
+
     eps = 1e-9
-    fr_hat = f_ref / mag_ref.clamp_min(eps).unsqueeze(-1)
-    cos = (f_pred * fr_hat).sum(-1) / mag_pred.clamp_min(eps)
-    angle = torch.rad2deg(torch.arccos(cos.clamp(-1, 1)))
     inv_sqrt3 = 1 / 3**0.5  # per-component MAE = atom-error norm / √3
 
-    energy_order = e_err.abs().argsort(descending=True)[: args.top_outliers]
-    energy_outliers = [
-        {
-            "structure": int(i),
-            "n_atoms": int(n_at[i]),
-            "ref_energy_per_atom": float(epa_ref[i]),
-            "error_per_atom": float(e_err[i]),
-        }
-        for i in energy_order
-    ]
+    epa_ref = e_ref / n_at if e_ref is not None else None
+    epa_pred = e_pred / n_at if e_pred is not None else None
+    e_err = epa_pred - epa_ref if epa_pred is not None and epa_ref is not None else None
+    err = f_pred - f_ref if f_pred is not None and f_ref is not None else None
+    fc_err = err.abs().reshape(-1) if err is not None else None
+    fa_err = err.norm(dim=-1) if err is not None else None
+    mag_ref = f_ref.norm(dim=-1) if f_ref is not None else None
+    mag_pred = f_pred.norm(dim=-1) if f_pred is not None else None
+    mag_diff = (
+        mag_pred - mag_ref if mag_pred is not None and mag_ref is not None else None
+    )
 
-    sig = mag_ref > 0.1
-    force_metrics = [
-        _metric("per-component MAE", _mae(err), force_unit),
-        _metric("per-component RMSE", _rmse(err), force_unit),
-        _metric("magnitude MBE mean(|Fp|-|Fr|)", _mbe(mag_diff), force_unit),
-        _metric("magnitude MAE mean(||Fp|-|Fr||)", _mae(mag_diff), force_unit),
-        _metric(
-            "mean angle, |F_ref|>0.1",
-            float(angle[sig].mean()) if int(sig.sum()) else None,
-            "deg",
-        ),
-    ]
-    if force_huber_delta is not None:
-        force_metrics.insert(
-            -1,
-            _metric(
-                "% components |err| > delta",
-                float(100 * (fc_err > force_huber_delta).float().mean()),
-                "%",
+    energy_metrics = []
+    energy_outliers = []
+    if e_err is not None and epa_ref is not None:
+        energy_metrics = [
+            _metric("MAE/atom", _mae(e_err), energy_atom_unit),
+            _metric("RMSE/atom", _rmse(e_err), energy_atom_unit),
+            _metric("MBE mean(P-R)", _mbe(e_err), energy_atom_unit),
+            *(
+                [
+                    _metric(
+                        "% |err| > delta",
+                        float(100 * (e_err.abs() > energy_huber_delta).float().mean()),
+                        "%",
+                    )
+                ]
+                if energy_huber_delta is not None
+                else []
             ),
+        ]
+        energy_order = e_err.abs().argsort(descending=True)[: args.top_outliers]
+        energy_outliers = [
+            {
+                "structure": int(i),
+                "n_atoms": int(n_at[i]),
+                "ref_energy_per_atom": float(epa_ref[i]),
+                "error_per_atom": float(e_err[i]),
+            }
+            for i in energy_order
+        ]
+
+    angle = None
+    force_metrics = []
+    force_note = None
+    note = None
+    force_outliers = []
+    if err is not None and f_ref is not None and f_pred is not None:
+        fr_hat = f_ref / mag_ref.clamp_min(eps).unsqueeze(-1)
+        cos = (f_pred * fr_hat).sum(-1) / mag_pred.clamp_min(eps)
+        angle = torch.rad2deg(torch.arccos(cos.clamp(-1, 1)))
+        sig = mag_ref > 0.1
+        force_metrics = [
+            _metric("per-component MAE", _mae(err), force_unit),
+            _metric("per-component RMSE", _rmse(err), force_unit),
+            _metric("magnitude MBE mean(|Fp|-|Fr|)", _mbe(mag_diff), force_unit),
+            _metric("magnitude MAE mean(||Fp|-|Fr||)", _mae(mag_diff), force_unit),
+            _metric(
+                "mean angle, |F_ref|>0.1",
+                float(angle[sig].mean()) if int(sig.sum()) else None,
+                "deg",
+            ),
+        ]
+        if force_huber_delta is not None:
+            force_metrics.insert(
+                -1,
+                _metric(
+                    "% components |err| > delta",
+                    float(100 * (fc_err > force_huber_delta).float().mean()),
+                    "%",
+                ),
+            )
+
+        # The breakdown buckets are computed client-side in the dashboard; here we only
+        # need the smallest- and largest-|F_ref| bucket means for the auto-note.
+        bucket_masks = [m for _, _, m in quantile_buckets(mag_ref, DIAGNOSTIC_BUCKETS)]
+        b0 = float(mag_diff[bucket_masks[0]].mean()) if bucket_masks else 0.0
+        b1 = float(mag_diff[bucket_masks[-1]].mean()) if bucket_masks else 0.0
+        note = (
+            "magnitude **shrinkage** (overshoots small forces, undershoots large)"
+            if b0 > 0 > b1
+            else "systematic undershoot"
+            if b1 < 0
+            else "systematic overshoot"
+        )
+        force_note = (
+            f"magnitude bias runs {b0:+.6f} -> {b1:+.6f} {force_unit} from "
+            f"smallest to largest |F_ref| -> {note}."
         )
 
-    # The breakdown buckets are computed client-side in the dashboard; here we only need
-    # the smallest- and largest-|F_ref| bucket means for the magnitude-bias auto-note.
-    bucket_masks = [m for _, _, m in quantile_buckets(mag_ref, DIAGNOSTIC_BUCKETS)]
-    b0 = float(mag_diff[bucket_masks[0]].mean()) if bucket_masks else 0.0
-    b1 = float(mag_diff[bucket_masks[-1]].mean()) if bucket_masks else 0.0
-    note = (
-        "magnitude **shrinkage** (overshoots small forces, undershoots large)"
-        if b0 > 0 > b1
-        else "systematic undershoot"
-        if b1 < 0
-        else "systematic overshoot"
-    )
-    force_note = (
-        f"magnitude bias runs {b0:+.6f} → {b1:+.6f} {force_unit} from smallest "
-        f"to largest |F_ref| → {note}."
-    )
-
-    force_order = fa_err.argsort(descending=True)[: args.top_outliers]
-    force_outliers = [
-        {
-            "structure": int(struct[i]),
-            "atom": int(atom_index[i]),
-            "atomic_number": int(z[i]),
-            "symbol": symbol_of(int(z[i])),
-            "ref_force_magnitude": float(mag_ref[i]),
-            "force_error_magnitude": float(fa_err[i]),
-            "min_distance": float(mind[i]) if torch.isfinite(mind[i]) else None,
-        }
-        for i in force_order
-    ]
+        force_order = fa_err.argsort(descending=True)[: args.top_outliers]
+        force_outliers = [
+            {
+                "structure": int(struct[i]),
+                "atom": int(atom_index[i]),
+                "atomic_number": int(z[i]),
+                "symbol": symbol_of(int(z[i])),
+                "ref_force_magnitude": float(mag_ref[i]),
+                "force_error_magnitude": float(fa_err[i]),
+                "min_distance": float(mind[i]) if torch.isfinite(mind[i]) else None,
+            }
+            for i in force_order
+        ]
 
     subsets = None
     if "subset" in df.columns:
@@ -409,140 +467,171 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                     "subset": sub,
                     "structures": int(sm.sum()),
                     "atoms": int(am.sum()),
-                    "energy_mae_per_atom": _mae(e_err[sm]),
-                    "force_mae": _mae(err[am]),
+                    **(
+                        {"energy_mae_per_atom": _mae(e_err[sm])}
+                        if e_err is not None
+                        else {}
+                    ),
+                    **({"force_mae": _mae(err[am])} if err is not None else {}),
                 }
             )
         subsets = {
-            "description": "Per-subset errors when the prediction dataset has a subset column.",
+            "description": "Per-subset rows when the dataset has a subset column.",
             "rows": subset_rows,
         }
 
-    has_stress_columns = "pred_stress" in df.columns and "stress" in df.columns
-    stress = {"available": False, "reference_count": 0, "total_structures": len(df)}
-    if has_stress_columns:
+    has_stress = "stress" in df.columns
+    has_stress_predictions = has_stress and "pred_stress" in df.columns
+    stress = {
+        "available": False,
+        "reference_count": 0,
+        "total_structures": structure_count,
+    }
+    if has_stress:
         s_ref_all = torch.tensor(
             np.stack([_stress9(x) for x in df["stress"]]), dtype=torch.float64
         )
-        s_pred_all = torch.tensor(
-            np.stack([_stress9(x) for x in df["pred_stress"]]), dtype=torch.float64
+        s_pred_all = (
+            torch.tensor(
+                np.stack([_stress9(x) for x in df["pred_stress"]]),
+                dtype=torch.float64,
+            )
+            if has_stress_predictions
+            else None
         )
-        finite = torch.isfinite(s_ref_all).all(1) & torch.isfinite(s_pred_all).all(1)
-        s_ref, s_pred = s_ref_all[finite], s_pred_all[finite]
+        finite = torch.isfinite(s_ref_all).all(1)
+        if s_pred_all is not None:
+            finite = finite & torch.isfinite(s_pred_all).all(1)
+        s_ref = s_ref_all[finite]
         if int(finite.sum()) > 0:
-            serr = (s_pred - s_ref).reshape(-1)
             finite_structures = torch.arange(len(df))[finite]
             stress_structures = torch.repeat_interleave(finite_structures, 9)
             stress_components = STRESS_COMPONENTS * int(finite.sum())
-            stress_metrics = [
-                _metric("per-component MAE", _mae(serr), stress_unit),
-                _metric("per-component RMSE", _rmse(serr), stress_unit),
-                _metric("MBE mean(P-R)", _mbe(serr), stress_unit),
-            ]
-            if stress_huber_delta is not None:
-                stress_metrics.append(
-                    _metric(
-                        "% |err| > delta",
-                        float(100 * (serr.abs() > stress_huber_delta).float().mean()),
-                        "%",
-                    )
-                )
-            stress_order = serr.abs().argsort(descending=True)[: args.top_outliers]
-            stress_outliers = [
-                {
-                    "structure": int(stress_structures[i]),
-                    "component": stress_components[int(i)],
-                    "reference": float(s_ref.reshape(-1)[i]),
-                    "prediction": float(s_pred.reshape(-1)[i]),
-                    "residual": float(serr[i]),
-                }
-                for i in stress_order
-            ]
             stress = {
                 "available": True,
                 "reference_count": int(finite.sum()),
-                "total_structures": len(df),
-                "metrics": stress_metrics,
-                "outliers": stress_outliers,
+                "total_structures": structure_count,
                 "plots": {
                     "ref_components": _jsonify(s_ref.reshape(-1)),
-                    "pred_components": _jsonify(s_pred.reshape(-1)),
-                    "residual_components": _jsonify(serr),
                     "structures": _jsonify(stress_structures),
                     "components": stress_components,
                 },
             }
+            if s_pred_all is not None:
+                s_pred = s_pred_all[finite]
+                serr = (s_pred - s_ref).reshape(-1)
+                stress_metrics = [
+                    _metric("per-component MAE", _mae(serr), stress_unit),
+                    _metric("per-component RMSE", _rmse(serr), stress_unit),
+                    _metric("MBE mean(P-R)", _mbe(serr), stress_unit),
+                ]
+                if stress_huber_delta is not None:
+                    stress_metrics.append(
+                        _metric(
+                            "% |err| > delta",
+                            float(
+                                100 * (serr.abs() > stress_huber_delta).float().mean()
+                            ),
+                            "%",
+                        )
+                    )
+                stress_order = serr.abs().argsort(descending=True)[: args.top_outliers]
+                stress["metrics"] = stress_metrics
+                stress["outliers"] = [
+                    {
+                        "structure": int(stress_structures[i]),
+                        "component": stress_components[int(i)],
+                        "reference": float(s_ref.reshape(-1)[i]),
+                        "prediction": float(s_pred.reshape(-1)[i]),
+                        "residual": float(serr[i]),
+                    }
+                    for i in stress_order
+                ]
+                stress["plots"].update(
+                    {
+                        "pred_components": _jsonify(s_pred.reshape(-1)),
+                        "residual_components": _jsonify(serr),
+                    }
+                )
 
-    # Magnetic forces (-dE/dmagmom) are an optional per-atom vector field, present only
-    # when the dataset carries a reference `magnetic_forces` column and the predictions a
-    # `pred_magnetic_forces` column. They are analyzed exactly like forces, reusing the
-    # shared atom indexing (struct, atom_index, z, mind).
-    has_magnetic_columns = (
-        "magnetic_forces" in df.columns and "pred_magnetic_forces" in df.columns
+    # Magnetic forces (-dE/dmagmom) are an optional per-atom vector field. Reference
+    # arrays are useful for data audits even before predictions exist; metrics and
+    # outliers are added only when `pred_magnetic_forces` is present.
+    has_magnetic_forces = "magnetic_forces" in df.columns
+    has_magnetic_predictions = (
+        has_magnetic_forces and "pred_magnetic_forces" in df.columns
     )
     magnetic_forces: dict[str, Any] = {"available": False}
-    if has_magnetic_columns:
+    if has_magnetic_forces:
         mf_ref = torch.cat(
             [torch.tensor(x, dtype=torch.float64) for x in df["magnetic_forces"]]
         )
-        mf_pred = torch.cat(
-            [torch.tensor(x, dtype=torch.float64) for x in df["pred_magnetic_forces"]]
-        )
-        mf_err = mf_pred - mf_ref
-        mf_atom_err = mf_err.norm(dim=-1)
-        mf_mag_pred, mf_mag_ref = mf_pred.norm(dim=-1), mf_ref.norm(dim=-1)
-        mf_mag_diff = mf_mag_pred - mf_mag_ref
-        mf_hat = mf_ref / mf_mag_ref.clamp_min(eps).unsqueeze(-1)
-        mf_cos = (mf_pred * mf_hat).sum(-1) / mf_mag_pred.clamp_min(eps)
-        mf_angle = torch.rad2deg(torch.arccos(mf_cos.clamp(-1, 1)))
-        mf_sig = mf_mag_ref > 1e-3
-        magnetic_metrics = [
-            _metric("per-component MAE", _mae(mf_err), magnetic_force_unit),
-            _metric("per-component RMSE", _rmse(mf_err), magnetic_force_unit),
-            _metric(
-                "magnitude MBE mean(|Mp|-|Mr|)", _mbe(mf_mag_diff), magnetic_force_unit
-            ),
-            _metric(
-                "magnitude MAE mean(||Mp|-|Mr||)",
-                _mae(mf_mag_diff),
-                magnetic_force_unit,
-            ),
-            _metric(
-                "mean angle, |M_ref|>1e-3",
-                float(mf_angle[mf_sig].mean()) if int(mf_sig.sum()) else None,
-                "deg",
-            ),
-        ]
-        mf_order = mf_atom_err.argsort(descending=True)[: args.top_outliers]
-        magnetic_outliers = [
-            {
-                "structure": int(struct[i]),
-                "atom": int(atom_index[i]),
-                "atomic_number": int(z[i]),
-                "symbol": symbol_of(int(z[i])),
-                "ref_force_magnitude": float(mf_mag_ref[i]),
-                "force_error_magnitude": float(mf_atom_err[i]),
-                "min_distance": float(mind[i]) if torch.isfinite(mind[i]) else None,
-            }
-            for i in mf_order
-        ]
+        mf_mag_ref = mf_ref.norm(dim=-1)
         magnetic_forces = {
             "available": True,
-            "metrics": magnetic_metrics,
-            "outliers": magnetic_outliers,
+            "metrics": [],
+            "outliers": [],
             "plots": {
                 "ref": _jsonify(mf_ref),
-                "pred": _jsonify(mf_pred),
                 "ref_magnitude": _jsonify(mf_mag_ref),
-                "pred_magnitude": _jsonify(mf_mag_pred),
-                "structures": _jsonify(struct),
-                "atoms": _jsonify(atom_index),
-                "atomic_numbers": _jsonify(z),
-                "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
-                **({"subsets": atom_subsets} if "subset" in df.columns else {}),
-                **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
+                **atom_plot_metadata,
             },
         }
+        if has_magnetic_predictions:
+            mf_pred = torch.cat(
+                [
+                    torch.tensor(x, dtype=torch.float64)
+                    for x in df["pred_magnetic_forces"]
+                ]
+            )
+            mf_err = mf_pred - mf_ref
+            mf_atom_err = mf_err.norm(dim=-1)
+            mf_mag_pred = mf_pred.norm(dim=-1)
+            mf_mag_diff = mf_mag_pred - mf_mag_ref
+            mf_hat = mf_ref / mf_mag_ref.clamp_min(eps).unsqueeze(-1)
+            mf_cos = (mf_pred * mf_hat).sum(-1) / mf_mag_pred.clamp_min(eps)
+            mf_angle = torch.rad2deg(torch.arccos(mf_cos.clamp(-1, 1)))
+            mf_sig = mf_mag_ref > 1e-3
+            magnetic_metrics = [
+                _metric("per-component MAE", _mae(mf_err), magnetic_force_unit),
+                _metric("per-component RMSE", _rmse(mf_err), magnetic_force_unit),
+                _metric(
+                    "magnitude MBE mean(|Mp|-|Mr|)",
+                    _mbe(mf_mag_diff),
+                    magnetic_force_unit,
+                ),
+                _metric(
+                    "magnitude MAE mean(||Mp|-|Mr||)",
+                    _mae(mf_mag_diff),
+                    magnetic_force_unit,
+                ),
+                _metric(
+                    "mean angle, |M_ref|>1e-3",
+                    float(mf_angle[mf_sig].mean()) if int(mf_sig.sum()) else None,
+                    "deg",
+                ),
+            ]
+            mf_order = mf_atom_err.argsort(descending=True)[: args.top_outliers]
+            magnetic_outliers = [
+                {
+                    "structure": int(struct[i]),
+                    "atom": int(atom_index[i]),
+                    "atomic_number": int(z[i]),
+                    "symbol": symbol_of(int(z[i])),
+                    "ref_force_magnitude": float(mf_mag_ref[i]),
+                    "force_error_magnitude": float(mf_atom_err[i]),
+                    "min_distance": float(mind[i]) if torch.isfinite(mind[i]) else None,
+                }
+                for i in mf_order
+            ]
+            magnetic_forces["metrics"] = magnetic_metrics
+            magnetic_forces["outliers"] = magnetic_outliers
+            magnetic_forces["plots"].update(
+                {
+                    "pred": _jsonify(mf_pred),
+                    "pred_magnitude": _jsonify(mf_mag_pred),
+                }
+            )
 
     # Input magmom M is an optional per-atom reference vector field -- the magnetic moment
     # fed to a magnetic potential, not a model output. It is analyzed as reference-only
@@ -561,18 +650,13 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 "plots": {
                     "ref": _jsonify(m_ref),
                     "ref_magnitude": _jsonify(m_mag),
-                    "structures": _jsonify(struct),
-                    "atoms": _jsonify(atom_index),
-                    "atomic_numbers": _jsonify(z),
-                    "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
-                    **({"subsets": atom_subsets} if "subset" in df.columns else {}),
-                    **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
+                    **atom_plot_metadata,
                 },
             }
 
     fm = torch.isfinite(mind)
     numerical_buckets = []
-    if int(fm.sum()) > 0:
+    if int(fm.sum()) > 0 and fa_err is not None:
         for lo, hi, m in quantile_buckets(mind[fm], DIAGNOSTIC_BUCKETS):
             numerical_buckets.append(
                 _bucket(
@@ -584,7 +668,11 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 )
             )
 
-    n_bad_forces = int(torch.isnan(f_pred).sum() + torch.isinf(f_pred).sum())
+    n_bad_forces = (
+        int(torch.isnan(f_pred).sum() + torch.isinf(f_pred).sum())
+        if f_pred is not None
+        else 0
+    )
     findings = []
     if n_bad_forces:
         findings.append(
@@ -596,22 +684,27 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 {"kind": "numerical_health"},
             )
         )
-    findings.append(
-        _finding(
-            "warning" if note != "systematic overshoot" else "info",
-            f"Force {note.replace('**', '')}",
-            force_note.replace("**", ""),
-            "forces",
-            {"kind": "force_magnitude"},
+    if force_note is not None and note is not None:
+        findings.append(
+            _finding(
+                "warning" if note != "systematic overshoot" else "info",
+                f"Force {note.replace('**', '')}",
+                force_note.replace("**", ""),
+                "forces",
+                {"kind": "force_magnitude"},
+            )
         )
-    )
     # Worst-species and worst-bucket findings are derived on the fly; the per-species
     # and per-bucket tables themselves are computed client-side in the dashboard.
-    species_mae = {
-        symbol_of(int(zz)): _mae(err[z == zz])
-        for zz in z.unique().tolist()
-        if int((z == zz).sum()) >= args.min_species_count
-    }
+    species_mae = (
+        {
+            symbol_of(int(zz)): _mae(err[z == zz])
+            for zz in z.unique().tolist()
+            if int((z == zz).sum()) >= args.min_species_count
+        }
+        if err is not None
+        else {}
+    )
     if species_mae:
         worst_symbol = max(species_mae, key=species_mae.__getitem__)
         findings.append(
@@ -623,10 +716,14 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 {"kind": "species", "value": worst_symbol},
             )
         )
-    energy_bucket_mae = [
-        (f"[{lo:.4f},{hi:.4f})", _mae(e_err[m]))
-        for lo, hi, m in quantile_buckets(epa_ref, DIAGNOSTIC_BUCKETS)
-    ]
+    energy_bucket_mae = (
+        [
+            (f"[{lo:.4f},{hi:.4f})", _mae(e_err[m]))
+            for lo, hi, m in quantile_buckets(epa_ref, DIAGNOSTIC_BUCKETS)
+        ]
+        if e_err is not None and epa_ref is not None
+        else []
+    )
     if energy_bucket_mae:
         label, worst = max(energy_bucket_mae, key=lambda item: item[1])
         findings.append(
@@ -649,8 +746,42 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
         )
     )
 
+    energy = None
+    if epa_ref is not None:
+        energy_plots = {
+            "ref_per_atom": _jsonify(epa_ref),
+            "n_atoms": _jsonify(n_at.long()),
+            "structures": list(range(structure_count)),
+            "species": structure_species,
+            **({"subsets": structure_subsets} if "subset" in df.columns else {}),
+        }
+        if epa_pred is not None:
+            energy_plots["pred_per_atom"] = _jsonify(epa_pred)
+        energy = {
+            "metrics": energy_metrics,
+            "outliers": energy_outliers,
+            "plots": energy_plots,
+        }
+
+    forces = None
+    if f_ref is not None:
+        force_plots = {
+            "ref": _jsonify(f_ref),
+            "ref_magnitude": _jsonify(mag_ref),
+            **atom_plot_metadata,
+        }
+        if f_pred is not None:
+            force_plots.update(
+                {"pred": _jsonify(f_pred), "pred_magnitude": _jsonify(mag_pred)}
+            )
+        forces = {
+            "metrics": force_metrics,
+            "auto_note": force_note,
+            "outliers": force_outliers,
+            "plots": force_plots,
+        }
+
     payload = {
-        "schema_version": 2,
         "provenance": {
             "predictions": str(pred_path),
             "checkpoint": meta.get("checkpoint"),
@@ -658,8 +789,14 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             "n_sampled": meta.get("n_sampled"),
             "n_total": meta.get("n_total"),
             "n_dropped_unsupported": meta.get("n_dropped_unsupported", 0),
-            "structures_analyzed": len(df),
-            "atoms_analyzed": int(len(z)),
+            "structures_analyzed": structure_count,
+            "atoms_analyzed": atom_count,
+            "prediction_properties": {
+                "energy": has_energy_predictions,
+                "forces": has_force_predictions,
+                "stress": has_stress_predictions,
+                "magnetic_forces": has_magnetic_predictions,
+            },
         },
         "config": {
             "delta": args.delta,
@@ -686,52 +823,8 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
         },
         "metric_guide": METRIC_GUIDE,
         "findings": findings,
-        "energy": {
-            "metrics": [
-                _metric("MAE/atom", _mae(e_err), energy_atom_unit),
-                _metric("RMSE/atom", _rmse(e_err), energy_atom_unit),
-                _metric("MBE mean(P-R)", _mbe(e_err), energy_atom_unit),
-                *(
-                    [
-                        _metric(
-                            "% |err| > delta",
-                            float(
-                                100 * (e_err.abs() > energy_huber_delta).float().mean()
-                            ),
-                            "%",
-                        )
-                    ]
-                    if energy_huber_delta is not None
-                    else []
-                ),
-            ],
-            "outliers": energy_outliers,
-            "plots": {
-                "ref_per_atom": _jsonify(epa_ref),
-                "pred_per_atom": _jsonify(epa_pred),
-                "n_atoms": _jsonify(n_at.long()),
-                "structures": list(range(len(df))),
-                "species": structure_species,
-                **({"subsets": structure_subsets} if "subset" in df.columns else {}),
-            },
-        },
-        "forces": {
-            "metrics": force_metrics,
-            "auto_note": force_note,
-            "outliers": force_outliers,
-            "plots": {
-                "ref": _jsonify(f_ref),
-                "pred": _jsonify(f_pred),
-                "ref_magnitude": _jsonify(mag_ref),
-                "pred_magnitude": _jsonify(mag_pred),
-                "structures": _jsonify(struct),
-                "atoms": _jsonify(atom_index),
-                "atomic_numbers": _jsonify(z),
-                "symbols": [symbol_of(int(atomic_number)) for atomic_number in z],
-                **({"subsets": atom_subsets} if "subset" in df.columns else {}),
-                **({"min_distances": _jsonify(mind)} if r_cut is not None else {}),
-            },
-        },
+        **({"energy": energy} if energy is not None else {}),
+        **({"forces": forces} if forces is not None else {}),
         "subsets": subsets,
         "stress": stress,
         "magnetic_forces": magnetic_forces,

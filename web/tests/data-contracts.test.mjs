@@ -16,8 +16,16 @@ const scatter = await server.ssrLoadModule("/src/lib/scatter.ts")
 after(() => server.close())
 
 const basePayload = {
-  schema_version: 2,
-  provenance: {},
+  provenance: {
+    structures_analyzed: 2,
+    atoms_analyzed: 3,
+    prediction_properties: {
+      energy: true,
+      forces: true,
+      stress: false,
+      magnetic_forces: false,
+    },
+  },
   energy: {
     plots: {
       ref_per_atom: [-1, -2],
@@ -247,6 +255,35 @@ test("atoms per structure is exposed only with aligned metadata", () => {
   payloadWithCounts.energy.plots.n_atoms = [2, 3]
   const quantitiesWithCounts = audit.availableReferenceQuantities(payloadWithCounts)
   assert.equal(quantitiesWithCounts.some((quantity) => quantity.value === "n_atoms"), true)
+})
+
+test("reference-only payloads keep counts but expose no prediction analysis", () => {
+  const referenceOnly = structuredClone(basePayload)
+  delete referenceOnly.energy.plots.pred_per_atom
+  delete referenceOnly.forces.plots.pred
+  delete referenceOnly.forces.plots.pred_magnitude
+  referenceOnly.provenance.prediction_properties = {
+    energy: false,
+    forces: false,
+    stress: false,
+    magnetic_forces: false,
+  }
+  referenceOnly.energy.plots.n_atoms = [2, 1]
+  referenceOnly.stress = {
+    available: true,
+    plots: {
+      ref_components: [1, 2],
+      structures: [10, 11],
+      components: ["xx", "xx"],
+    },
+  }
+
+  assert.equal(referenceOnly.provenance.structures_analyzed, 2)
+  assert.equal(referenceOnly.provenance.atoms_analyzed, 3)
+  assert.equal(payloadModule.hasEnergyPredictions(referenceOnly), false)
+  assert.equal(payloadModule.hasForcePredictions(referenceOnly), false)
+  assert.equal(payloadModule.hasStressPredictions(referenceOnly), false)
+  assert.equal(audit.referenceRecords(referenceOnly, "force", "", "").length, 3)
 })
 
 test("payload loading rejects missing force structure mappings and misaligned atom counts", async () => {

@@ -1,9 +1,26 @@
 # Misfit documentation
 
-Misfit helps diagnose where model predictions disagree with reference data.
+Misfit helps audit atomistic datasets and diagnose where model predictions disagree with
+reference data.
 
-The Python workflow generates predictions and builds a backend-neutral analysis
-payload. The matplotlib renderer creates a static report, while the Svelte/MatterViz
-frontend provides the foundation for interactive exploration.
+The core idea is simple: `misfit analyze` turns your data into one portable analysis
+file. The hosted dashboard opens that file for interactive exploration.
 
-Start with the [workflow guide](user/workflow.md) to analyze a prediction dataset.
+## Choose a workflow
+
+- **Audit data before fitting or evaluation:** start with the
+  [Data audit workflow](user/data-audit.md). It checks the reference structures and
+  target values before any model results are available.
+- **Diagnose a trained model:** use the
+  [Error analysis workflow](user/error-analysis.md). Add model predictions, build the
+  analysis file, then inspect where the model performs well or fails.
+
+## Key references
+
+- [Input data format](user/input-format.md) lists the supported JSON fields and shapes.
+- [Prediction error input](user/predictions.md) gives a compact model-prediction example.
+- [Command-line interface](user/cli.md) summarizes `misfit analyze`.
+- [Installation](user/install.md) covers local setup.
+
+The hosted dashboard is available at **<https://mjwen.github.io/misfit/>**. Load an
+analysis file there to explore it locally in your browser; the file is not uploaded.

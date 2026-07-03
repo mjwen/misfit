@@ -24,13 +24,10 @@ From the repository root:
 ```shell
 # Build the analysis payload (writes error_analysis_results/analysis_payload.json)
 misfit analyze --pred examples/predictions.json
-
-# Option A: open error_analysis_results/analysis_payload.json in the dashboard
-#   https://mjwen.github.io/misfit/
-
-# Option B: render the static matplotlib report
-misfit plot --payload error_analysis_results/analysis_payload.json
 ```
+
+Open `error_analysis_results/analysis_payload.json` in the dashboard:
+<https://mjwen.github.io/misfit/>.
 
 The full 500-structure demo is available directly in the dashboard via the
 **Open example analysis** button.

@@ -24,7 +24,7 @@ export interface Finding {
 export type DashboardTab = "overview" | "data" | "energy" | "forces" | "stress" | "magnetic_forces"
 
 export interface EnergyPlots {
-  pred_per_atom: number[]
+  pred_per_atom?: number[]
   ref_per_atom: number[]
   n_atoms?: number[]
   structures?: number[]
@@ -34,9 +34,9 @@ export interface EnergyPlots {
 
 export interface ForcePlots {
   ref: number[][]
-  pred: number[][]
+  pred?: number[][]
   ref_magnitude: number[]
-  pred_magnitude: number[]
+  pred_magnitude?: number[]
   structures: number[]
   atoms?: number[]
   atomic_numbers?: number[]
@@ -60,8 +60,8 @@ export interface MagmomPlots {
 
 export interface StressPlots {
   ref_components: number[]
-  pred_components: number[]
-  residual_components: number[]
+  pred_components?: number[]
+  residual_components?: number[]
   structures: number[]
   components: string[]
 }
@@ -76,11 +76,11 @@ export interface RawRecord {
 }
 
 export interface AnalysisPayload {
-  schema_version: 2
   config?: Record<string, unknown>
   provenance: {
     atoms_analyzed?: number
     structures_analyzed?: number
+    prediction_properties?: Partial<Record<PropertyTabName, boolean>>
     [key: string]: unknown
   }
   units?: Record<string, string>
@@ -132,6 +132,8 @@ export interface AnalysisPayload {
   [key: string]: unknown
 }
 
+export type PropertyTabName = "energy" | "forces" | "stress" | "magnetic_forces"
+
 export async function readPayload(file: File): Promise<AnalysisPayload> {
   let payload: unknown
   try {
@@ -140,7 +142,7 @@ export async function readPayload(file: File): Promise<AnalysisPayload> {
     throw new Error(`"${file.name}" is not valid JSON.`)
   }
   if (!isAnalysisPayload(payload)) {
-    throw new Error(`"${file.name}" must be a Misfit schema-version-2 analysis payload.`)
+    throw new Error(`"${file.name}" must be a Misfit analysis payload.`)
   }
   validateAlignedPlots(payload)
 
@@ -161,6 +163,36 @@ export function formatMetric(value: number | null | undefined): string {
     : value.toPrecision(4)
 }
 
+// Prediction availability prefers the explicit provenance flag, but falls back to
+// detecting the predicted arrays so a payload works even without the flag map.
+export function hasEnergyPredictions(payload: AnalysisPayload): boolean {
+  return (
+    payload.provenance.prediction_properties?.energy ??
+    payload.energy?.plots?.pred_per_atom != null
+  )
+}
+
+export function hasForcePredictions(payload: AnalysisPayload): boolean {
+  return (
+    payload.provenance.prediction_properties?.forces ??
+    payload.forces?.plots?.pred != null
+  )
+}
+
+export function hasStressPredictions(payload: AnalysisPayload): boolean {
+  return (
+    payload.provenance.prediction_properties?.stress ??
+    payload.stress?.plots?.pred_components != null
+  )
+}
+
+export function hasMagneticForcePredictions(payload: AnalysisPayload): boolean {
+  return (
+    payload.provenance.prediction_properties?.magnetic_forces ??
+    payload.magnetic_forces?.plots?.pred != null
+  )
+}
+
 export async function loadDemoPayload(): Promise<AnalysisPayload> {
   const response = await fetch(`${import.meta.env.BASE_URL}demo/analysis_payload.json.gz`)
   if (!response.ok) throw new Error("Could not load the demo analysis payload.")
@@ -175,7 +207,7 @@ export async function loadDemoPayload(): Promise<AnalysisPayload> {
       : new TextDecoder().decode(bytes)
   const payload: unknown = JSON.parse(text)
   if (!isAnalysisPayload(payload)) {
-    throw new Error("The demo file is not a Misfit schema-version-2 analysis payload.")
+    throw new Error("The demo file is not a Misfit analysis payload.")
   }
   validateAlignedPlots(payload)
 
@@ -186,12 +218,15 @@ function isAnalysisPayload(value: unknown): value is AnalysisPayload {
   if (typeof value !== "object" || value === null) return false
   const payload = value as Record<string, unknown>
 
-  return payload.schema_version === 2 && typeof payload.provenance === "object"
+  return typeof payload.provenance === "object" && payload.provenance !== null
 }
 
 function validateAlignedPlots(payload: AnalysisPayload) {
   const energy = payload.energy?.plots
-  if (energy && energy.ref_per_atom.length !== energy.pred_per_atom.length) {
+  if (
+    energy?.pred_per_atom &&
+    energy.ref_per_atom.length !== energy.pred_per_atom.length
+  ) {
     throw new Error("Energy reference and prediction arrays are misaligned.")
   }
   if (
@@ -237,7 +272,7 @@ function validateAlignedPlots(payload: AnalysisPayload) {
   if (
     stress &&
     [stress.pred_components, stress.residual_components, stress.structures, stress.components].some(
-      (values) => values.length !== stress.ref_components.length,
+      (values) => values && values.length !== stress.ref_components.length,
     )
   ) {
     throw new Error("Stress plot arrays are misaligned.")

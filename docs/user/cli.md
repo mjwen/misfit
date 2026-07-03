@@ -1,11 +1,10 @@
 # Command-line interface
 
-Misfit provides two command-line subcommands:
+Misfit provides one command-line workflow:
 
 | Command | Purpose |
 | --- | --- |
-| `misfit analyze` | Build an analysis payload from a predictions file. |
-| `misfit plot` | Render a static Matplotlib report from an analysis payload. |
+| `misfit analyze` | Build an analysis file from reference data or model predictions. |
 
 Prediction is model-specific and is not provided as a Misfit command.
 
@@ -15,39 +14,25 @@ Prediction is model-specific and is not provided as a Misfit command.
 misfit analyze --pred predictions.json
 ```
 
+The `--pred` file may include model predictions for error analysis or only reference
+data for Data audit. See [Input data format](input-format.md) for the supported fields.
+
+```shell
+misfit analyze --pred reference_data.json --out-dir data_audit_results
+```
+
 Common options:
 
 | Option | Purpose |
 | --- | --- |
-| `--pred` | Predictions file to analyze. |
+| `--pred` | Input JSON file to analyze. Model predictions are optional. |
 | `--out-dir` | Directory for `analysis_payload.json`. |
-| `--r-cut` | Neighbor cutoff for the minimum-distance diagnostic. |
-| `--top-outliers` | Number of largest-error records to include. |
-| `--energy-unit` / `--length-unit` | Unit labels for reports and plots; values are not converted. |
+| `--r-cut` | Neighbor cutoff for the nearest-neighbor distance check. |
+| `--top-outliers` | Number of largest-error structures or atoms to list. |
+| `--energy-unit` / `--length-unit` | Unit labels for the dashboard; values are not converted. |
 
 Run the following command for every available option and its description:
 
 ```shell
 misfit analyze --help
-```
-
-## Plot
-
-```shell
-misfit plot --payload error_analysis_results/analysis_payload.json
-```
-
-Common options:
-
-| Option | Purpose |
-| --- | --- |
-| `--payload` | Analysis payload to render. |
-| `--out-dir` | Directory for `report.md` and generated figures. |
-| `--n-buckets` | Number of quantile buckets in breakdown figures. |
-| `--max-scatter` | Maximum scatter points; the default plots all points. |
-
-Run the following command for every available option and its description:
-
-```shell
-misfit plot --help
 ```

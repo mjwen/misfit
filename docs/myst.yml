@@ -14,7 +14,9 @@ project:
     - title: User Guide
       children:
         - file: user/install.md
-        - file: user/workflow.md
+        - file: user/data-audit.md
+        - file: user/error-analysis.md
+        - file: user/input-format.md
         - file: user/predictions.md
         - file: user/cli.md
     - title: Developer Guide
