@@ -291,4 +291,3 @@ export function referenceScatter(
 
   return buildScatter(records, axis(xQuantity), axis(yQuantity))
 }
-
