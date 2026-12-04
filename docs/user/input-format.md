@@ -18,9 +18,9 @@ For a structure with `N` atoms:
 | `pred_forces` | `(N, 3)` | optional | Predicted forces; enables force error analysis. |
 | `stress` | `(3, 3)` or `null` | optional | Reference stress; `null` excludes that structure from stress analysis. |
 | `pred_stress` | `(3, 3)` or `null` | optional | Predicted stress; enables stress error analysis when `stress` is present. |
-| `magmom` | `(N, 3)` | optional | Reference magnetic moments; shown only in Data audit. |
-| `magnetic_forces` | `(N, 3)` | optional | Reference magnetic forces. |
-| `pred_magnetic_forces` | `(N, 3)` | optional | Predicted magnetic forces; enables magnetic-force error analysis. |
+| `magmom` | `(N,)` or `(N, 1)` signed collinear moments, or `(N, 3)` vectors | optional | Reference magnetic moments; shown only in Data audit. |
+| `magnetic_forces` | `(N, 3)`, `(N, 1)`, or `(N,)` | optional | Vector or signed collinear magnetic forces. |
+| `pred_magnetic_forces` | Same as `magnetic_forces` | optional | Predicted magnetic forces; enables magnetic-force error analysis. |
 | `cell` | `(3, 3)` | optional | Lattice vectors for periodic structures and the inspector. |
 | `pbc` | `(3,)` | optional | Per-axis periodic-boundary flags. |
 | `subset` | string | optional | Dataset split or group label. |

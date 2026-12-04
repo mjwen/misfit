@@ -101,7 +101,7 @@ def quantile_buckets(values, n_buckets: int):
 
 
 def min_neighbor_distance(coords, cell, pbc, r_cut: float):
-    """Each atom's nearest-neighbor distance via carnet's neighbor list.
+    """Each atom's nearest-neighbor distance within the cutoff using matscipy.
 
     Args:
         coords: ``(N, 3)`` Cartesian coordinates.
@@ -113,33 +113,12 @@ def min_neighbor_distance(coords, cell, pbc, r_cut: float):
         ``(N,)`` array; ``inf`` for atoms without a neighbor within ``r_cut``.
     """
     import numpy as np
-    from carnet.data.neighbor import get_neigh
 
-    coords = np.asarray(coords, dtype=float)
+    from misfit.neighbors import neighbor_pairs
+
     out = np.full(len(coords), np.inf)
-
-    cell_arr = np.asarray(cell, dtype=float) if cell is not None else None
-    if cell_arr is None or cell_arr.ndim != 2 or not np.isfinite(cell_arr).all():
-        cell_arr = None
-    if cell_arr is None or np.ndim(pbc) == 0:
-        pbc_arr = np.array([False, False, False])
-    else:
-        pbc_arr = np.asarray(pbc).ravel()
-        finite = np.isfinite(np.asarray(pbc_arr, dtype=float)).all()
-        pbc_arr = (
-            pbc_arr.astype(bool)
-            if pbc_arr.shape == (3,) and finite
-            else (np.array([False, False, False]))
-        )
-
-    try:
-        edge_index, _, edge_vec, _ = get_neigh(
-            coords, r_cut, pbc=pbc_arr, cell=cell_arr
-        )
-    except RuntimeError:
-        return out
-    dist = np.linalg.norm(edge_vec, axis=1)
-    np.minimum.at(out, edge_index[0], dist)
+    centers, _, distances = neighbor_pairs(coords, cell, pbc, r_cut)
+    np.minimum.at(out, centers, distances)
 
     return out
 
@@ -227,19 +206,52 @@ def _stress9(x):
     return a if a.size == 9 else np.full(9, np.nan)
 
 
-def _huber_deltas(loss_type: str, delta: Any) -> dict[str, float]:
+def _huber_deltas(loss_type: str, delta: Any) -> dict:
     """Normalize scalar or per-property Huber transitions."""
     if loss_type != "huber" or delta is None:
         return {}
     if isinstance(delta, dict):
         return {
-            name: float(value)
+            name: value
             for name, value in delta.items()
             if name in {"energy", "forces", "stress"} and value is not None
         }
     value = float(delta)
 
     return {name: value for name in ("energy", "forces", "stress")}
+
+
+def _huber_saturation(error, reference, delta):
+    """Percentage of components outside their reference-dependent quadratic region."""
+    import torch
+
+    if isinstance(delta, dict):
+        bins = torch.bucketize(
+            reference.abs(), reference.new_tensor(delta["threshold"]), right=True
+        )
+        delta = reference.new_tensor(delta["delta"])[bins]
+
+    return float(100 * (error.abs() > delta).float().mean())
+
+
+def _atomic_magnetic_values(column, atom_counts):
+    """Align scalar or vector values with each structure's atoms before concatenation."""
+    import torch
+
+    values = []
+    for index, (row, count) in enumerate(zip(column, atom_counts, strict=True)):
+        tensor = torch.as_tensor(row, dtype=torch.float64)
+        if tensor.ndim == 1:
+            tensor = tensor.unsqueeze(-1)
+        if tensor.shape not in ((count, 1), (count, 3)):
+            raise ValueError(
+                f"{column.name} at structure {index} requires one scalar or vector per atom."
+            )
+        if values and tensor.shape[1] != values[0].shape[1]:
+            raise ValueError(f"{column.name} mixes scalar and vector structures.")
+        values.append(tensor)
+
+    return torch.cat(values)
 
 
 def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
@@ -249,7 +261,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     import torch
 
     pred_path = Path(args.pred)
-    df = pd.read_json(pred_path)
+    df = pd.read_json(pred_path, dtype={"pbc": object})
     meta_path = pred_path.with_name(f"{pred_path.stem}_meta.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     meta_loss = meta.get("loss", {})
@@ -354,7 +366,6 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     epa_pred = e_pred / n_at if e_pred is not None else None
     e_err = epa_pred - epa_ref if epa_pred is not None and epa_ref is not None else None
     err = f_pred - f_ref if f_pred is not None and f_ref is not None else None
-    fc_err = err.abs().reshape(-1) if err is not None else None
     fa_err = err.norm(dim=-1) if err is not None else None
     mag_ref = f_ref.norm(dim=-1) if f_ref is not None else None
     mag_pred = f_pred.norm(dim=-1) if f_pred is not None else None
@@ -373,7 +384,11 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 [
                     _metric(
                         "% |err| > delta",
-                        float(100 * (e_err.abs() > energy_huber_delta).float().mean()),
+                        _huber_saturation(e_err, epa_ref, energy_huber_delta)
+                        if meta_loss.get("normalize", True)
+                        else _huber_saturation(
+                            e_pred - e_ref, e_ref, energy_huber_delta
+                        ),
                         "%",
                     )
                 ]
@@ -418,7 +433,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 -1,
                 _metric(
                     "% components |err| > delta",
-                    float(100 * (fc_err > force_huber_delta).float().mean()),
+                    _huber_saturation(err, f_ref, force_huber_delta),
                     "%",
                 ),
             )
@@ -529,8 +544,8 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                     stress_metrics.append(
                         _metric(
                             "% |err| > delta",
-                            float(
-                                100 * (serr.abs() > stress_huber_delta).float().mean()
+                            _huber_saturation(
+                                serr, s_ref.reshape(-1), stress_huber_delta
                             ),
                             "%",
                         )
@@ -563,9 +578,7 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
     )
     magnetic_forces: dict[str, Any] = {"available": False}
     if has_magnetic_forces:
-        mf_ref = torch.cat(
-            [torch.tensor(x, dtype=torch.float64) for x in df["magnetic_forces"]]
-        )
+        mf_ref = _atomic_magnetic_values(df["magnetic_forces"], atom_counts)
         mf_mag_ref = mf_ref.norm(dim=-1)
         magnetic_forces = {
             "available": True,
@@ -578,20 +591,15 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
             },
         }
         if has_magnetic_predictions:
-            mf_pred = torch.cat(
-                [
-                    torch.tensor(x, dtype=torch.float64)
-                    for x in df["pred_magnetic_forces"]
-                ]
-            )
+            mf_pred = _atomic_magnetic_values(df["pred_magnetic_forces"], atom_counts)
+            if mf_pred.shape != mf_ref.shape:
+                raise ValueError(
+                    "Predicted and reference magnetic forces must have the same number of components."
+                )
             mf_err = mf_pred - mf_ref
             mf_atom_err = mf_err.norm(dim=-1)
             mf_mag_pred = mf_pred.norm(dim=-1)
             mf_mag_diff = mf_mag_pred - mf_mag_ref
-            mf_hat = mf_ref / mf_mag_ref.clamp_min(eps).unsqueeze(-1)
-            mf_cos = (mf_pred * mf_hat).sum(-1) / mf_mag_pred.clamp_min(eps)
-            mf_angle = torch.rad2deg(torch.arccos(mf_cos.clamp(-1, 1)))
-            mf_sig = mf_mag_ref > 1e-3
             magnetic_metrics = [
                 _metric("per-component MAE", _mae(mf_err), magnetic_force_unit),
                 _metric("per-component RMSE", _rmse(mf_err), magnetic_force_unit),
@@ -605,12 +613,19 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                     _mae(mf_mag_diff),
                     magnetic_force_unit,
                 ),
-                _metric(
-                    "mean angle, |M_ref|>1e-3",
-                    float(mf_angle[mf_sig].mean()) if int(mf_sig.sum()) else None,
-                    "deg",
-                ),
             ]
+            if mf_ref.shape[1] == 3:
+                mf_hat = mf_ref / mf_mag_ref.clamp_min(eps).unsqueeze(-1)
+                mf_cos = (mf_pred * mf_hat).sum(-1) / mf_mag_pred.clamp_min(eps)
+                mf_angle = torch.rad2deg(torch.arccos(mf_cos.clamp(-1, 1)))
+                mf_sig = mf_mag_ref > 1e-3
+                magnetic_metrics.append(
+                    _metric(
+                        "mean angle, |M_ref|>1e-3",
+                        float(mf_angle[mf_sig].mean()) if int(mf_sig.sum()) else None,
+                        "deg",
+                    )
+                )
             mf_order = mf_atom_err.argsort(descending=True)[: args.top_outliers]
             magnetic_outliers = [
                 {
@@ -633,18 +648,11 @@ def build_payload(args: AnalyzeConfig) -> dict[str, Any]:
                 }
             )
 
-    # Input magmom M is an optional per-atom reference vector field -- the magnetic moment
-    # fed to a magnetic potential, not a model output. It is analyzed as reference-only
-    # data (there is no magmom prediction) so the data-audit views can inspect ‖M‖ and its
-    # Cartesian components before fitting. We surface it only when the dataset carries a
-    # `magmom` column of per-atom 3-vectors and at least one atom is actually magnetized,
-    # reusing the shared atom indexing (struct, atom_index, z, mind).
     reference_magmom: dict[str, Any] = {"available": False}
     if "magmom" in df.columns:
-        m_ref = torch.cat([torch.tensor(x, dtype=torch.float64) for x in df["magmom"]])
-        well_shaped = m_ref.ndim == 2 and m_ref.shape == (len(z), 3)
-        m_mag = m_ref.norm(dim=-1) if well_shaped else None
-        if m_mag is not None and bool((m_mag > 0).any()):
+        m_ref = _atomic_magnetic_values(df["magmom"], atom_counts)
+        m_mag = m_ref.norm(dim=-1)
+        if bool((m_mag > 0).any()) or m_ref.shape[1] == 1:
             reference_magmom = {
                 "available": True,
                 "plots": {

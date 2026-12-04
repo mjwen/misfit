@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pandas as pd
+import pytest
 
 from misfit.analyze_errors import build_payload
 
@@ -222,6 +223,18 @@ def test_magnetic_forces_section(tmp_path, prediction_json, analyze_args):
     )
     assert payload["units"]["magnetic_force"].endswith("/μB")
 
+    df["pred_magnetic_forces"] = [[1, -1], [1, -1]]
+    df.to_json(mag_pred)
+    with pytest.raises(ValueError, match="components"):
+        build_payload(analyze_args(pred=str(mag_pred)))
+
+    df["magnetic_forces"] = [[[1], [-1]], [[1], [-1]]]
+    df["magmom"] = [[-2, 1], [2, -1]]
+    df.to_json(mag_pred)
+    payload = build_payload(analyze_args(pred=str(mag_pred)))
+    assert payload["reference_magmom"]["plots"]["ref"] == [[-2], [1], [2], [-1]]
+    assert payload["magnetic_forces"]["metrics"][0]["value"] == 0
+
 
 def test_stress_summaries_and_identifiers(tmp_path, prediction_json, analyze_args):
     """Stress summaries expose all tensor components and linked point identifiers."""
@@ -264,3 +277,33 @@ def test_stress_summaries_and_identifiers(tmp_path, prediction_json, analyze_arg
         "zz",
     ]
     assert stress["outliers"][0]["component"] in stress["plots"]["components"]
+
+
+def test_nearest_distance_across_periodic_boundary(tmp_path, analyze_args):
+    cell = [[4, 0, 0], [0, 4, 0], [0, 0, 4]]
+    rows = [
+        dict(cell=cell, pbc=True, coords=[[0.1, 0, 0], [3.9, 0, 0]]),
+        dict(coords=[[0, 0, 0], [0.4, 0, 0]]),
+        dict(
+            cell=[[0.7, 0, 0], [0, 4, 0], [0, 0, 4]],
+            pbc=[True, False, False],
+            coords=[[0, 0, 0]],
+        ),
+    ]
+    path = tmp_path / "mixed.json"
+    path.write_text(
+        json.dumps(
+            [
+                dict(
+                    row,
+                    atomic_number=[1] * len(row["coords"]),
+                    forces=[[0, 0, 0]] * len(row["coords"]),
+                )
+                for row in rows
+            ]
+        )
+    )
+    payload = build_payload(analyze_args(pred=str(path), r_cut=1.0))
+    assert payload["forces"]["plots"]["min_distances"] == pytest.approx(
+        [0.2, 0.2, 0.4, 0.4, 0.7]
+    )

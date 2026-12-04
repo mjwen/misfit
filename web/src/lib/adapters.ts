@@ -141,6 +141,30 @@ export function residualData(
   return forceResidualData(payload, forceQuantity, subset, species, range)
 }
 
+/** Signed per-atom comparison for a collinear model's single magnetic-force component. */
+export function collinearForceComparison(payload: AnalysisPayload, subset: string, species: string) {
+  const plots = payload.magnetic_forces?.plots
+  if (!plots?.pred || plots.ref[0]?.length !== 1) return null
+
+  const points: PointMeta[] = []
+  const errors = newAcc()
+  for (let i = 0; i < plots.ref.length; i++) {
+    if (subset && plots.subsets?.[i] !== subset) continue
+    if (species && plots.symbols?.[i] !== species) continue
+    const reference = plots.ref[i][0], prediction = plots.pred[i][0]
+    if (!Number.isFinite(reference) || !Number.isFinite(prediction)) continue
+    const residual = prediction - reference
+    points.push({
+      reference, prediction, residual, structure: plots.structures[i],
+      atom: plots.atoms?.[i], species: plots.symbols?.[i], subset: plots.subsets?.[i],
+    })
+    addError(errors, residual)
+  }
+
+  const data: PlotData = { label: "Signed magnetic force", unit: payload.units?.magnetic_force, points }
+  return { data, metrics: errors.n ? [toRow(data.label, errors)] : [] }
+}
+
 export function availableSubsets(payload: AnalysisPayload): string[] {
   return (payload.subsets?.rows ?? [])
     .map((row) => row.subset)
@@ -152,6 +176,9 @@ export function availableSubsets(payload: AnalysisPayload): string[] {
 export function availableSpecies(payload: AnalysisPayload): string[] {
   const symbols = new Set<string>()
   for (const symbol of payload.forces?.plots?.symbols ?? []) {
+    if (symbol) symbols.add(symbol)
+  }
+  for (const symbol of payload.magnetic_forces?.plots?.symbols ?? []) {
     if (symbol) symbols.add(symbol)
   }
   for (const list of payload.energy?.plots?.species ?? []) {

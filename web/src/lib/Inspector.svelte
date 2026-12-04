@@ -56,8 +56,8 @@
   const symbols = new Map(element_data.map((element) => [element.number, element.symbol]))
   const lattice = $derived(createLattice(raw?.cell, raw?.pbc))
   const forceVectorsAvailable = $derived(Boolean(payload.forces?.plots?.ref?.length))
-  const magmomVectorsAvailable = $derived(Boolean(payload.reference_magmom?.plots?.ref?.length))
-  const magneticForceVectorsAvailable = $derived(Boolean(payload.magnetic_forces?.plots?.ref?.length))
+  const magmomVectorsAvailable = $derived(payload.reference_magmom?.plots?.ref?.[0]?.length === 3)
+  const magneticForceVectorsAvailable = $derived(isVec3(payload.magnetic_forces?.plots?.ref?.[0]))
   // Magmom is an input/reference quantity with no prediction, so its overlay offers no
   // predicted vectors.
   const selectedVectorHasPrediction = $derived(vectorType !== "magmom")
@@ -96,7 +96,7 @@
   const HIDDEN_FORCE_KEYS = new Set(["component", "reference", "prediction", "residual"])
   const entries = $derived(
     selected
-      ? Object.entries(selected).filter(([key]) => selected.atom === undefined || !HIDDEN_FORCE_KEYS.has(key))
+      ? Object.entries(selected).filter(([key]) => !("magnitude_reference" in selected) || !HIDDEN_FORCE_KEYS.has(key))
       : [],
   )
 

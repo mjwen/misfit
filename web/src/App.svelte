@@ -19,6 +19,7 @@
     availableSpecies,
     availableSubsets,
     bucketPlotData,
+    collinearForceComparison,
     correlationQuantities,
     correlationRecords,
     correlationScatter,
@@ -150,10 +151,13 @@
   // Magnetic forces share the forces pipeline. When that tab is active, remap the payload so
   // every force adapter/component reads the magnetic_forces section and its unit unchanged,
   // and route the force-only code paths through `forceTab` ("forces").
-  const forceLike = $derived(activeTab === "forces" || activeTab === "magnetic_forces")
+  const collinear = $derived(
+    payload && activeTab === "magnetic_forces" ? collinearForceComparison(payload, subset, species) : null,
+  )
+  const forceLike = $derived(activeTab === "forces" || (activeTab === "magnetic_forces" && !collinear))
   const forceTab = $derived<PropertyTab>(activeTab === "magnetic_forces" ? "forces" : (activeTab as PropertyTab))
   const forcePayload = $derived(
-    payload && activeTab === "magnetic_forces"
+    collinear ? null : payload && activeTab === "magnetic_forces"
       ? ({ ...payload, forces: payload.magnetic_forces, units: { ...payload.units, force: payload.units?.magnetic_force } } as AnalysisPayload)
       : payload,
   )
@@ -814,6 +818,14 @@
         bind:orders={outlierColumnOrders}
         onselect={selectRecords}
       />
+    {:else if collinear}
+      <section class="section-card">
+        <h2>Collinear magnetic forces</h2>
+        {#if collinear.metrics.length}
+          <MetricsTable rows={collinear.metrics} unit={collinear.data.unit} firstHeader="Quantity" />
+        {/if}
+        <ScatterPair data={collinear.data} plotKey={`collinear-${subset}-${species}`} onselect={selectRecords} />
+      </section>
     {:else if activeData}
       {#if tabMetrics.length}
         <section class="section-card">

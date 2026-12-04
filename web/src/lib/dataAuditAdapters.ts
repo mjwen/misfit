@@ -25,7 +25,11 @@ export function availableReferenceQuantities(payload: AnalysisPayload): Referenc
     if (quantity.value === "n_atoms") return hasAtomCounts
     if (quantity.base === "force") return hasForces
     if (quantity.base === "stress") return hasStress
-    if (quantity.base === "magmom") return hasMagmom
+    if (quantity.base === "magmom") {
+      const scalar = payload.reference_magmom?.plots?.ref?.[0]?.length === 1
+      if (!hasMagmom || quantity.value === "magmom_magnitude") return hasMagmom
+      return scalar ? quantity.value === "signed_magmom" : quantity.value !== "signed_magmom"
+    }
 
     return hasEnergy
   })
@@ -101,9 +105,9 @@ function rawReferenceRecords(payload: AnalysisPayload, base: ReferenceBase): Das
         subset: plots.subsets?.[index],
         min_distance: plots.min_distances?.[index],
         magmom_magnitude_reference: plots.ref_magnitude[index],
-        mx_reference: reference[0],
-        my_reference: reference[1],
-        mz_reference: reference[2]
+        ...(reference.length === 1
+          ? { signed_magmom_reference: reference[0] }
+          : { mx_reference: reference[0], my_reference: reference[1], mz_reference: reference[2] })
       })) ?? []
   } else {
     const plots = payload.forces?.plots

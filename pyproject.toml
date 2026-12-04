@@ -10,6 +10,7 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     "ase",
+    "matscipy",
     "click",
     "numpy",
     "pandas",

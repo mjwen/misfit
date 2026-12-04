@@ -301,3 +301,24 @@ test("payload loading rejects missing force structure mappings and misaligned at
     /Energy metadata and reference arrays are misaligned/,
   )
 })
+
+test("collinear magnetic forces retain their sign and atom identity after filtering", () => {
+  const payload = { magnetic_forces: { plots: {
+    ref: [[2], [-1]], pred: [[3], [1]], structures: [0, 1], atoms: [3, 0],
+    symbols: ["Fe", "Ni"], subsets: ["a", "b"],
+  } }, units: { magnetic_force: "eV/μB" } }
+  const { data, metrics } = adapters.collinearForceComparison(payload, "b", "Ni")
+  assert.deepEqual(data.points, [{
+    reference: -1, prediction: 1, residual: 2, structure: 1, atom: 0, species: "Ni", subset: "b",
+  }])
+  assert.equal(metrics[0].mbe, 2)
+})
+
+test("collinear moment audits expose the signed scalar and its magnitude", () => {
+  const payload = { reference_magmom: { available: true, plots: {
+    ref: [[-2]], ref_magnitude: [2], structures: [0],
+  } } }
+  const quantities = audit.availableReferenceQuantities(payload).map(q => q.value)
+  assert.deepEqual(quantities.sort(), ["magmom_magnitude", "signed_magmom"])
+  assert.equal(audit.referenceRecords(payload, "magmom", "", "")[0].signed_magmom_reference, -2)
+})
