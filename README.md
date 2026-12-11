@@ -28,7 +28,7 @@ If you only want to inspect a dataset before model evaluation, skip straight to
 ### 1. Generate predictions
 
 Run your model on a test set and save the reference and predicted energy, forces, and
-optional stress in `predictions.json`.
+optional stress in `error_analysis_results/predictions.json`.
 
 ### 2. Analyze
 
@@ -36,11 +36,14 @@ optional stress in `predictions.json`.
 misfit analyze --pred error_analysis_results/predictions.json
 ```
 
+This command writes the analysis results to
+`error_analysis_results/analysis_payload.json`.
+
 ### 3. Diagnose
 
-Open the generated analysis file in the
-[hosted interface](https://mjwen.github.io/misfit/) to explore the results
-interactively.
+Open the [hosted dashboard](https://mjwen.github.io/misfit/) and load
+`analysis_payload.json` from step 2. The dashboard processes your file locally in
+your browser without uploading it. No additional installation is required.
 
 See the [error analysis workflow](docs/user/error-analysis.md) for the complete process
 and [input data format](docs/user/input-format.md) for the JSON format.

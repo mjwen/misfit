@@ -20,10 +20,6 @@ The workflow surfaces:
 
 ## Step 1 — Generate predictions
 
-Prediction is model-specific and lives outside the analysis tooling: run your model over
-a test set and save a `predictions.json` with the reference data and model outputs
-together.
-
 Use the evaluation workflow provided by your model or machine-learning framework:
 
 1. Select a representative test-set sample. A few thousand structures are generally
@@ -31,7 +27,8 @@ Use the evaluation workflow provided by your model or machine-learning framework
 2. Evaluate the model without changing the reference structures or values.
 3. Add the predicted total energy, per-atom forces, and optional stress to each
    structure as `pred_energy`, `pred_forces`, and `pred_stress`.
-4. Save the structures and predictions together as `predictions.json`.
+4. Save the reference structures and predictions together in
+   `error_analysis_results/predictions.json`.
 
 Keep prediction and reference values in consistent units, and preserve useful metadata
 such as structure IDs and dataset subsets. See [Input data format](input-format.md) for

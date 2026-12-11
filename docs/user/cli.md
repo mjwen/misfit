@@ -11,8 +11,12 @@ Prediction is model-specific and is not provided as a Misfit command.
 ## Analyze
 
 ```shell
-misfit analyze --pred predictions.json
+misfit analyze --pred error_analysis_results/predictions.json
 ```
+
+By default, Misfit writes the analysis results to
+`error_analysis_results/analysis_payload.json`. Use `--out-dir` to choose a different
+output directory.
 
 The `--pred` file may include model predictions for error analysis or only reference
 data for Data audit. See [Input data format](input-format.md) for the supported fields.

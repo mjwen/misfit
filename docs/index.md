@@ -22,5 +22,7 @@ file. The hosted dashboard opens that file for interactive exploration.
 - [Command-line interface](user/cli.md) summarizes `misfit analyze`.
 - [Installation](user/install.md) covers local setup.
 
-The hosted dashboard is available at **<https://mjwen.github.io/misfit/>**. Load an
-analysis file there to explore it locally in your browser; the file is not uploaded.
+To try Misfit without installing anything, open the
+[hosted dashboard](https://mjwen.github.io/misfit/) and select **Open example analysis**
+to explore the bundled example. You can also load your own analysis file. The dashboard
+processes it locally in your browser without uploading it.
